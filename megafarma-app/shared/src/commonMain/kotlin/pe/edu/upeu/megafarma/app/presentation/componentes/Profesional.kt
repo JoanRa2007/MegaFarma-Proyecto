@@ -12,6 +12,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -22,11 +23,19 @@ import androidx.compose.ui.unit.dp
 
 /* Tarjeta con borde suave: base de todas las tarjetas del panel. */
 @Composable
-fun Panel(modifier: Modifier = Modifier, onClick: (() -> Unit)? = null, contenido: @Composable ColumnScope.() -> Unit) {
+fun Panel(
+    modifier: Modifier = Modifier,
+    onClick: (() -> Unit)? = null,
+    acento: Color = Color.Unspecified,
+    contenido: @Composable ColumnScope.() -> Unit
+) {
+    val colores = MaterialTheme.colorScheme
+    val fondo = if (acento == Color.Unspecified) colores.surface else lerp(colores.surface, acento, 0.09f)
+    val borde = if (acento == Color.Unspecified) colores.outlineVariant else acento.copy(alpha = 0.28f)
     val base = modifier
         .clip(MaterialTheme.shapes.medium)
-        .background(MaterialTheme.colorScheme.surface)
-        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, MaterialTheme.shapes.medium)
+        .background(fondo)
+        .border(1.dp, borde, MaterialTheme.shapes.medium)
     Column((if (onClick != null) base.clickable { onClick() } else base).padding(16.dp), content = contenido)
 }
 
@@ -40,9 +49,10 @@ fun Kpi(
     modifier: Modifier = Modifier,
     detalle: String? = null,
     colorDetalle: Color? = null,
-    onClick: (() -> Unit)? = null
+    onClick: (() -> Unit)? = null,
+    fondoConAcento: Boolean = false
 ) {
-    Panel(modifier, onClick) {
+    Panel(modifier, onClick, acento = if (fondoConAcento) color else Color.Unspecified) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(titulo, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -145,23 +155,31 @@ fun GrillaTarjetas(
 data class Columna(val titulo: String, val peso: Float)
 
 @Composable
-fun EncabezadoTabla(columnas: List<Columna>) {
+fun EncabezadoTabla(
+    columnas: List<Columna>,
+    fondo: Color = MaterialTheme.colorScheme.surfaceContainer,
+    texto: Color = MaterialTheme.colorScheme.onSurfaceVariant
+) {
     Row(
         Modifier.fillMaxWidth()
-            .background(MaterialTheme.colorScheme.surfaceContainer)
+            .background(fondo)
             .padding(horizontal = 16.dp, vertical = 10.dp)
     ) {
         columnas.forEach { c ->
             Text(c.titulo.uppercase(), Modifier.weight(c.peso), style = MaterialTheme.typography.labelSmall,
-                fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                fontWeight = FontWeight.SemiBold, color = texto,
                 maxLines = 1, softWrap = false, overflow = TextOverflow.Clip)
         }
     }
 }
 
 @Composable
-fun FilaTabla(onClick: (() -> Unit)? = null, contenido: @Composable RowScope.() -> Unit) {
-    val base = Modifier.fillMaxWidth()
+fun FilaTabla(
+    onClick: (() -> Unit)? = null,
+    fondo: Color = Color.Transparent,
+    contenido: @Composable RowScope.() -> Unit
+) {
+    val base = Modifier.fillMaxWidth().background(fondo)
     Column {
         Row(
             (if (onClick != null) base.clickable { onClick() } else base).padding(horizontal = 16.dp, vertical = 12.dp),

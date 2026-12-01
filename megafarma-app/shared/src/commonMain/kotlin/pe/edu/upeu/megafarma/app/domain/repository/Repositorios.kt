@@ -25,10 +25,17 @@ import pe.edu.upeu.megafarma.app.domain.model.Venta
  * esta en data/repository.
  */
 
+data class ResultadoAcceso(
+    val estado: String?,
+    val solicitud: String?,
+    val codigoRestanteMs: Long? = null
+)
+
 interface AuthRepository {
     val sesion: StateFlow<Sesion?>
     val servidor: String
-    suspend fun iniciarSesion(usuario: String, clave: String, servidor: String): Resultado<Sesion>
+    suspend fun iniciarSesion(usuario: String, clave: String, servidor: String): Resultado<ResultadoAcceso>
+    suspend fun continuarTraspaso(servidor: String, solicitud: String, codigo: String?): Resultado<ResultadoAcceso>
     suspend fun cerrarSesion()
     /* Datos del usuario con la sesion abierta (Mi perfil). */
     suspend fun perfil(): Resultado<pe.edu.upeu.megafarma.app.domain.model.Usuario>

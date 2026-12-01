@@ -2,6 +2,8 @@ package pe.edu.upeu.megafarma.app.data.repository
 
 import kotlinx.coroutines.flow.StateFlow
 import pe.edu.upeu.megafarma.app.core.Resultado
+import pe.edu.upeu.megafarma.app.domain.repository.ResultadoAcceso
+import pe.edu.upeu.megafarma.app.data.remote.dto.LoginResponseDto
 import pe.edu.upeu.megafarma.app.core.mapear
 import pe.edu.upeu.megafarma.app.data.local.SesionManager
 import pe.edu.upeu.megafarma.app.data.remote.MegafarmaApi
@@ -43,14 +45,20 @@ class AuthRepositoryImpl(
     override val sesion: StateFlow<Sesion?> = sesionManager.sesion
     override val servidor: String get() = sesionManager.servidor
 
-    override suspend fun iniciarSesion(usuario: String, clave: String, servidor: String): Resultado<Sesion> {
-        val resultado = api.login(servidor, LoginRequestDto(usuario, clave)).mapear { it.aDominio() }
-        if (resultado is Resultado.Exito) {
-            sesionManager.cambiarServidor(servidor)
-            sesionManager.iniciar(resultado.datos)
+    override suspend fun iniciarSesion(usuario: String, clave: String, servidor: String): Resultado<ResultadoAcceso> =
+        procesarAcceso(servidor, api.login(servidor, LoginRequestDto(usuario, clave)))
+
+    override suspend fun continuarTraspaso(servidor: String, solicitud: String, codigo: String?): Resultado<ResultadoAcceso> =
+        procesarAcceso(servidor, api.continuarTraspaso(servidor, solicitud, codigo))
+
+    private fun procesarAcceso(servidor: String, respuesta: Resultado<LoginResponseDto>): Resultado<ResultadoAcceso> =
+        respuesta.mapear { datos ->
+            if (datos.token != null) {
+                sesionManager.cambiarServidor(servidor)
+                sesionManager.iniciar(datos.aDominio())
+            }
+            ResultadoAcceso(datos.estado, datos.solicitud, datos.codigoRestanteMs)
         }
-        return resultado
-    }
 
     /* Primero revoca el token en el servidor (si no hay red, igual cierra la sesion local). */
     override suspend fun cerrarSesion() {

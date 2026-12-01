@@ -355,7 +355,10 @@ private fun FilaUsuario(
             Row(Modifier.weight(2.4f).padding(end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Avatar(u.nombreCompleto, 32)
                 Spacer(Modifier.width(10.dp))
-                Text(u.nombreCompleto, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(u.nombreCompleto, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    ContactoUsuario(u)
+                }
             }
             Celda(u.username, 1.2f, secundario = true)
             Celda(u.dni ?: "—", 1f, secundario = true)
@@ -365,6 +368,8 @@ private fun FilaUsuario(
             Column(Modifier.weight(3f).padding(end = 8.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text(u.nombreCompleto, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(u.username, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                u.dni?.takeIf { it.isNotBlank() }?.let { Text("DNI $it", style = MaterialTheme.typography.bodySmall) }
+                ContactoUsuario(u)
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     Etiqueta(u.rol, colorRol(u.rol))
                     EstadoUsuario(u)
@@ -377,6 +382,16 @@ private fun FilaUsuario(
             if (u.activo && !u.bloqueado) BotonAccion(Iconos.Eliminar, "Desactivar", ColoresEstado.peligro, onDesactivar)
             else BotonAccion(Iconos.Restaurar, if (u.bloqueado) "Desbloquear" else "Activar", ColoresEstado.ok, onActivar)
         }
+    }
+}
+
+@Composable
+private fun ContactoUsuario(u: Usuario) {
+    val estilo = MaterialTheme.typography.bodySmall
+    val color = MaterialTheme.colorScheme.onSurfaceVariant
+    u.telefono?.takeIf { it.isNotBlank() }?.let { Text("Tel. $it", style = estilo, color = color) }
+    u.correo?.takeIf { it.isNotBlank() }?.let {
+        Text(it, style = estilo, color = color, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 

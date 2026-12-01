@@ -1,6 +1,7 @@
 package pe.edu.upeu.megafarma.app.presentation.inicio
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -35,6 +36,8 @@ import pe.edu.upeu.megafarma.app.presentation.componentes.Kpi
 import pe.edu.upeu.megafarma.app.presentation.componentes.MensajeError
 import pe.edu.upeu.megafarma.app.presentation.componentes.Panel
 import pe.edu.upeu.megafarma.app.presentation.navegacion.Destino
+import pe.edu.upeu.megafarma.app.presentation.navegacion.Grupo
+import pe.edu.upeu.megafarma.app.presentation.tema.azulContenido
 import pe.edu.upeu.megafarma.app.presentation.tema.ColoresEstado
 
 data class InicioUiState(
@@ -73,15 +76,24 @@ fun InicioScreen(sesion: Sesion, onIrA: (Destino) -> Unit, viewModel: InicioView
         // Bienvenida
         Box(
             Modifier.fillMaxWidth().clip(MaterialTheme.shapes.large)
-                .background(Brush.horizontalGradient(ColoresMarca.degradado))
-                .padding(28.dp)
+                .background(Brush.horizontalGradient(ColoresMarca.degradadoPanel))
+                .heightIn(min = 148.dp),
+            contentAlignment = Alignment.CenterStart
         ) {
-            Column {
+            Box(
+                Modifier.align(Alignment.CenterEnd).offset(x = 38.dp).size(208.dp)
+                    .background(Color.White.copy(alpha = 0.09f), CircleShape)
+            )
+            Box(
+                Modifier.align(Alignment.CenterEnd).offset(x = (-20).dp).size(98.dp)
+                    .background(Color.White.copy(alpha = 0.10f), CircleShape)
+            )
+            Column(Modifier.padding(28.dp)) {
                 Text("Hola, ${sesion.nombreCompleto.substringBefore(" ")}", style = MaterialTheme.typography.headlineMedium,
                     color = Color.White, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.height(6.dp))
                 Text(
-                    "Has ingresado como ${sesion.rol}. Desde aquí tienes acceso a ${destinos.size} módulos del sistema.",
+                    "${destinos.size} módulos disponibles para tu rol.",
                     color = Color.White.copy(alpha = 0.85f)
                 )
             }
@@ -97,25 +109,27 @@ fun InicioScreen(sesion: Sesion, onIrA: (Destino) -> Unit, viewModel: InicioView
                     val m = Modifier.weight(1f)
                     Kpi("Stock bajo", r.productosBajoMinimo.toString(), Iconos.Inventario,
                         if (r.productosBajoMinimo > 0) ColoresEstado.alerta else ColoresEstado.ok, m,
-                        "Productos en su mínimo o debajo", onClick = { onIrA(Destino.ALERTAS) })
+                        "Productos en su mínimo o debajo", onClick = { onIrA(Destino.ALERTAS) }, fondoConAcento = true)
                     Kpi("Vencimiento crítico", r.lotesCriticos.toString(), Iconos.Advertencia,
                         if (r.lotesCriticos > 0) ColoresEstado.peligro else ColoresEstado.ok, m,
-                        "Vencidos o en 30 días · ${r.lotesVencidos} vencidos", onClick = { onIrA(Destino.ALERTAS) })
+                        "Vencidos o en 30 días · ${r.lotesVencidos} vencidos", onClick = { onIrA(Destino.ALERTAS) }, fondoConAcento = true)
                     Kpi("Vencimiento medio", r.lotesMedios.toString(), Iconos.Alerta,
                         if (r.lotesMedios > 0) ColoresEstado.alerta else ColoresEstado.ok, m,
-                        "Vencen en 31 a 60 días", onClick = { onIrA(Destino.ALERTAS) })
+                        "Vencen en 31 a 60 días", onClick = { onIrA(Destino.ALERTAS) }, fondoConAcento = true)
                     Kpi("Vencimiento bajo", r.lotesBajos.toString(), Iconos.Ok,
                         if (r.lotesBajos > 0) ColoresEstado.aviso else ColoresEstado.ok, m,
-                        "Vencen en 61 a 90 días", onClick = { onIrA(Destino.ALERTAS) })
+                        "Vencen en 61 a 90 días", onClick = { onIrA(Destino.ALERTAS) }, fondoConAcento = true)
                 }
             }
         }
 
         EncabezadoSeccion("Accesos rápidos", "Módulos disponibles para tu rol")
-        GrillaTarjetas(anchoMinimo = 150.dp) {
+        GrillaTarjetas(anchoMinimo = 190.dp) {
             destinos.forEach { d ->
-                Panel(Modifier.weight(1f).fillMaxRowHeight(), onClick = { onIrA(d) }) {
-                    Insignia(d.icono(), MaterialTheme.colorScheme.primary, 40)
+                val acento = if (d.grupo == Grupo.OPERACION) MaterialTheme.colorScheme.primary
+                    else MaterialTheme.colorScheme.azulContenido
+                Panel(Modifier.weight(1f).fillMaxRowHeight(), onClick = { onIrA(d) }, acento = acento) {
+                    Insignia(d.icono(), acento, 44)
                     Spacer(Modifier.height(12.dp))
                     Text(d.titulo, fontWeight = FontWeight.SemiBold)
                     Text(d.descripcion, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

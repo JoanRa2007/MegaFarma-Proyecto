@@ -18,14 +18,19 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import org.koin.compose.koinInject
 import org.koin.compose.viewmodel.koinViewModel
 import pe.edu.upeu.megafarma.app.core.Resultado
+import pe.edu.upeu.megafarma.app.core.descargaReporteDisponible
+import pe.edu.upeu.megafarma.app.core.guardarReporteEnNavegador
+import pe.edu.upeu.megafarma.app.data.remote.MegafarmaApi
 import pe.edu.upeu.megafarma.app.core.fechaHora
 import pe.edu.upeu.megafarma.app.core.rangoMostrado
 import pe.edu.upeu.megafarma.app.core.TAMANIO_TABLA
 import pe.edu.upeu.megafarma.app.domain.model.RegistroAuditoria
 import pe.edu.upeu.megafarma.app.domain.repository.UsuarioRepository
 import pe.edu.upeu.megafarma.app.presentation.componentes.Cargando
+import pe.edu.upeu.megafarma.app.presentation.componentes.Aviso
 import pe.edu.upeu.megafarma.app.presentation.componentes.Celda
 import pe.edu.upeu.megafarma.app.presentation.componentes.Columna
 import pe.edu.upeu.megafarma.app.presentation.componentes.EncabezadoSeccion
@@ -49,7 +54,9 @@ private val FILTROS = listOf(
     "Accesos denegados" to "ACCESO_DENEGADO",
     "Fuerza bruta" to "LIMITE_INTENTOS",
     "Ventas" to "VENTA_REGISTRADA",
-    "Anulaciones" to "VENTA_ANULADA"
+    "Anulaciones" to "VENTA_ANULADA",
+    "Compras" to "COMPRA_REGISTRADA",
+    "Pagos a proveedores" to "PAGO_PROVEEDOR_REGISTRADO"
 )
 
 data class BitacoraUiState(
@@ -75,20 +82,26 @@ class BitacoraViewModel(private val repositorio: UsuarioRepository) : ViewModel(
     /* Consulta en curso: si llega otra (se siguio escribiendo), la anterior se cancela. */
     private var consulta: Job? = null
 
-    fun cargar(pagina: Int = 0, espera: Long = 0) {
-        _estado.update { it.copy(cargando = true, error = null) }
+    fun cargar(pagina: Int = 0, espera: Long = 0, mostrarCarga: Boolean = true) {
+        if (mostrarCarga) _estado.update { it.copy(cargando = true, error = null) }
         consulta?.cancel()
         consulta = viewModelScope.launch {
             if (espera > 0) delay(espera)
             val e = _estado.value
             when (val r = repositorio.bitacora(e.usuario.trim(), e.accion, pagina)) {
                 is Resultado.Exito -> _estado.update {
-                    it.copy(cargando = false, registros = r.datos.registros, pagina = r.datos.pagina,
+                    it.copy(cargando = false, error = null, registros = r.datos.registros, pagina = r.datos.pagina,
                         totalPaginas = r.datos.totalPaginas, totalElementos = r.datos.totalElementos)
                 }
-                is Resultado.Error -> _estado.update { it.copy(cargando = false, error = r.mensaje) }
+                is Resultado.Error -> if (mostrarCarga) {
+                    _estado.update { it.copy(cargando = false, error = r.mensaje) }
+                } else Unit
             }
         }
+    }
+
+    fun refrescar() {
+        if (consulta?.isActive != true) cargar(_estado.value.pagina, mostrarCarga = false)
     }
 
     /* Filtra 400 ms despues de la ultima tecla, para no consultar por cada letra. */
@@ -116,7 +129,13 @@ private fun colorAccion(r: RegistroAuditoria) = when {
 @Composable
 fun BitacoraScreen(viewModel: BitacoraViewModel = koinViewModel()) {
     val estado by viewModel.estado.collectAsState()
-    LaunchedEffect(Unit) { viewModel.cargar() }
+    LaunchedEffect(Unit) {
+        viewModel.cargar()
+        while (true) {
+            delay(10_000)
+            viewModel.refrescar()
+        }
+    }
 
     Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         // Sin titulo propio: la barra superior ya dice "Seguridad · Bitacora de auditoria".
@@ -141,6 +160,9 @@ fun BitacoraScreen(viewModel: BitacoraViewModel = koinViewModel()) {
                         fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary)
                 }
             }
+        }
+        if (descargaReporteDisponible) {
+            DescargarReporte(estado.usuario.trim(), estado.accion) { viewModel.refrescar() }
         }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             FILTROS.forEach { (etiqueta, accion) ->
@@ -197,4 +219,37 @@ fun BitacoraScreen(viewModel: BitacoraViewModel = koinViewModel()) {
             detalle = rangoMostrado(estado.pagina, TAMANIO_TABLA, estado.registros.size, estado.totalElementos)
         )
     }
+}
+
+@Composable
+private fun DescargarReporte(usuario: String, accion: String, onGenerado: () -> Unit) {
+    val api = koinInject<MegafarmaApi>()
+    val scope = rememberCoroutineScope()
+    var ocupado by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+
+    OutlinedButton(onClick = {
+        ocupado = true
+        error = null
+        scope.launch {
+            try {
+                when (val resultado = api.descargarReporteAuditoria(usuario, accion)) {
+                    is Resultado.Exito -> {
+                        if (!guardarReporteEnNavegador(resultado.datos)) {
+                            error = "El navegador no pudo iniciar la descarga."
+                        }
+                        onGenerado()
+                    }
+                    is Resultado.Error -> error = resultado.mensaje
+                }
+            } finally {
+                ocupado = false
+            }
+        }
+    }, enabled = !ocupado) {
+        Icon(Iconos.Escudo, contentDescription = null, modifier = Modifier.size(18.dp))
+        Spacer(Modifier.width(8.dp))
+        Text(if (ocupado) "Generando reporte…" else "Descargar reporte de auditoría")
+    }
+    error?.let { Aviso(it, true) { error = null } }
 }

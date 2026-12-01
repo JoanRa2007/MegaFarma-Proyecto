@@ -53,6 +53,7 @@ kotlin {
 
     sourceSets {
         commonMain.dependencies {
+            implementation(libs.compose.resources)
             implementation(libs.compose.runtime)
             implementation(libs.compose.foundation)
             implementation(libs.compose.material3)
@@ -87,3 +88,5 @@ kotlin {
         }
     }
 }
+
+compose.resources { packageOfResClass = "pe.edu.upeu.megafarma.app.recursos" }

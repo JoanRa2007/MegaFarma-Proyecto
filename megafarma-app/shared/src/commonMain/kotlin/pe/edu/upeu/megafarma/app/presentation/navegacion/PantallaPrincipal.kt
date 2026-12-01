@@ -11,7 +11,9 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -28,6 +30,7 @@ import pe.edu.upeu.megafarma.app.presentation.productos.ProductoDetalleScreen
 import pe.edu.upeu.megafarma.app.presentation.productos.ProductosScreen
 import pe.edu.upeu.megafarma.app.presentation.reportes.ReportesScreen
 import pe.edu.upeu.megafarma.app.presentation.tema.ColoresMarca
+import pe.edu.upeu.megafarma.app.presentation.tema.azulContenido
 import pe.edu.upeu.megafarma.app.presentation.ventas.NuevaVentaScreen
 import pe.edu.upeu.megafarma.app.presentation.ventas.VentasScreen
 
@@ -51,6 +54,7 @@ enum class Destino(
     NUEVA_VENTA("Caja", "Registrar ventas y emitir comprobantes", Permiso.VENTAS_REGISTRAR, Grupo.OPERACION, { Iconos.Caja }),
     VENTAS("Ventas", "Historial, comprobantes y anulaciones", Permiso.VENTAS_LEER, Grupo.OPERACION, { Iconos.Recibo }),
     PRODUCTOS("Productos y stock", "Catálogo, lotes y entradas", null, Grupo.INVENTARIO, { Iconos.Inventario }),
+    COMPRAS("Compras a proveedores", "Recepciones, facturas y pagos", Permiso.INVENTARIO_ESCRIBIR, Grupo.INVENTARIO, { Iconos.Recibo }),
     ALERTAS("Alertas", "Stock mínimo y vencimientos por nivel", Permiso.INVENTARIO_LEER, Grupo.INVENTARIO, { Iconos.Alerta }),
     DASHBOARD("Dashboard", "Indicadores de ventas en tiempo real", Permiso.REPORTES_VER, Grupo.GESTION, { Iconos.Dashboard }),
     REPORTES("Reportes", "Ventas por día, mes y año", Permiso.REPORTES_VER, Grupo.GESTION, { Iconos.Reportes }),
@@ -205,15 +209,21 @@ private fun Contenido(
     onCerrarProducto: () -> Unit,
     ancho: Boolean
 ) {
+    val colores = MaterialTheme.colorScheme
+    val acento = if (destino.grupo == Grupo.INVENTARIO || destino.grupo == Grupo.GESTION) {
+        colores.azulContenido
+    } else {
+        colores.primary
+    }
     Scaffold(
-        containerColor = MaterialTheme.colorScheme.background,
+        containerColor = colores.background,
         topBar = {
             Column {
                 TopAppBar(
                     title = {
                         Column {
                             Text(productoAbierto?.nombre ?: destino.titulo, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                                style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+                                style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                             if (ancho) {
                                 Text(if (productoAbierto != null) "Detalle del producto y stock por lote" else destino.descripcion,
                                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -243,21 +253,25 @@ private fun Contenido(
                         }
                     },
                     colors = TopAppBarDefaults.topAppBarColors(
-                        containerColor = MaterialTheme.colorScheme.surface,
+                        containerColor = lerp(colores.surface, acento, 0.065f),
                         titleContentColor = MaterialTheme.colorScheme.onSurface
                     )
                 )
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                HorizontalDivider(color = acento.copy(alpha = 0.24f))
             }
         }
     ) { relleno ->
-        Box(Modifier.fillMaxSize().padding(relleno)) {
+        Box(
+            Modifier.fillMaxSize().padding(relleno)
+                .background(Brush.verticalGradient(listOf(lerp(colores.background, acento, 0.09f), colores.background)))
+        ) {
             when {
                 productoAbierto != null -> ProductoDetalleScreen(productoAbierto, sesion, onVolver = onCerrarProducto)
                 destino == Destino.INICIO -> InicioScreen(sesion, onIrA)
                 destino == Destino.PRODUCTOS -> ProductosScreen(sesion, onAbrirProducto)
                 destino == Destino.NUEVA_VENTA -> NuevaVentaScreen()
                 destino == Destino.VENTAS -> VentasScreen(sesion)
+                destino == Destino.COMPRAS -> ComprasScreen(sesion.puede(Permiso.REPORTES_VER))
                 destino == Destino.ALERTAS -> AlertasScreen()
                 destino == Destino.REPORTES -> ReportesScreen()
                 destino == Destino.DASHBOARD -> pe.edu.upeu.megafarma.app.presentation.dashboard.DashboardScreen(onIrA)
