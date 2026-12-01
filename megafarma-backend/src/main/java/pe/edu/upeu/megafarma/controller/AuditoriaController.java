@@ -11,6 +11,14 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.Pattern;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
+import org.springframework.http.CacheControl;
+import org.springframework.http.ContentDisposition;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -31,6 +39,22 @@ public class AuditoriaController {
 
     public AuditoriaController(AuditoriaService auditoriaService) {
         this.auditoriaService = auditoriaService;
+    }
+
+    @GetMapping("/reporte")
+    @Operation(summary = "Descargar los eventos de auditoría en CSV")
+    public ResponseEntity<byte[]> reporte(
+            @RequestParam(required = false) @Pattern(regexp = "^[a-zA-Z0-9._-]{0,50}$") String usuario,
+            @RequestParam(required = false) @Pattern(regexp = "^[A-Za-z_]{0,40}$") String accion) throws IOException {
+        String nombre = "auditoria-megafarma-" + LocalDateTime.now()
+                .format(DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss")) + ".csv";
+        var archivo = new ByteArrayOutputStream();
+        auditoriaService.escribirReporte(usuario, accion, archivo);
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .contentType(MediaType.parseMediaType("text/csv; charset=utf-8"))
+                .header(HttpHeaders.CONTENT_DISPOSITION, ContentDisposition.attachment().filename(nombre).build().toString())
+                .body(archivo.toByteArray());
     }
 
     @GetMapping

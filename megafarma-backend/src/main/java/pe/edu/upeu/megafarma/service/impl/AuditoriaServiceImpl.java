@@ -29,7 +29,13 @@ import pe.edu.upeu.megafarma.entity.Auditoria;
 import pe.edu.upeu.megafarma.repository.AuditoriaRepository;
 import pe.edu.upeu.megafarma.service.AuditoriaService;
 
+import java.io.BufferedWriter;
+import java.io.IOException;
+import java.io.OutputStream;
+import java.io.OutputStreamWriter;
+import java.nio.charset.StandardCharsets;
 import java.time.LocalDateTime;
+import java.util.Locale;
 
 @Service
 public class AuditoriaServiceImpl implements AuditoriaService {
@@ -45,9 +51,7 @@ public class AuditoriaServiceImpl implements AuditoriaService {
     @Override
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void registrar(String accion, String detalle, boolean exito) {
-        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
-        String usuario = auth == null || !auth.isAuthenticated() ? "anonimo" : auth.getName();
-        guardar(usuario, accion, detalle, exito);
+        guardar(usuarioActual(), accion, detalle, exito);
     }
 
     @Override
@@ -56,16 +60,31 @@ public class AuditoriaServiceImpl implements AuditoriaService {
         guardar(usuario, accion, detalle, exito);
     }
 
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void registrarEnTransaccion(String accion, String detalle) {
+        repositorio.save(crearRegistro(usuarioActual(), accion, detalle, true));
+    }
+
+    private static String usuarioActual() {
+        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+        return auth == null || !auth.isAuthenticated() ? "anonimo" : auth.getName();
+    }
+
+    private static Auditoria crearRegistro(String usuario, String accion, String detalle, boolean exito) {
+        Auditoria a = new Auditoria();
+        a.setFecha(LocalDateTime.now());
+        a.setUsuario(recortar(usuario == null || usuario.isBlank() ? "anonimo" : usuario, 50));
+        a.setAccion(recortar(accion, 40));
+        a.setDetalle(recortar(detalle, 250));
+        a.setIp(ipActual());
+        a.setExito(exito);
+        return a;
+    }
+
     private void guardar(String usuario, String accion, String detalle, boolean exito) {
         try {
-            Auditoria a = new Auditoria();
-            a.setFecha(LocalDateTime.now());
-            a.setUsuario(recortar(usuario == null || usuario.isBlank() ? "anonimo" : usuario, 50));
-            a.setAccion(recortar(accion, 40));
-            a.setDetalle(recortar(detalle, 250));
-            a.setIp(ipActual());
-            a.setExito(exito);
-            repositorio.save(a);
+            Auditoria a = repositorio.save(crearRegistro(usuario, accion, detalle, exito));
             log.info("AUDITORIA | usuario={} accion={} exito={} ip={} detalle={}",
                     a.getUsuario(), a.getAccion(), exito, a.getIp(), a.getDetalle());
         } catch (Exception e) {
@@ -79,13 +98,49 @@ public class AuditoriaServiceImpl implements AuditoriaService {
         PageRequest pageable = PageRequest.of(Math.max(pagina, 0), Math.min(Math.max(tamanio, 1), 100),
                 Sort.by(Sort.Order.desc("fecha"), Sort.Order.desc("id")));
         Page<Auditoria> resultado = repositorio.buscar(
-                usuario == null ? "" : usuario.trim().toLowerCase(),
-                accion == null ? "" : accion.trim().toUpperCase(),
+                filtroUsuario(usuario),
+                filtroAccion(accion),
                 pageable);
         return PaginaResponseDTO.de(resultado, resultado.getContent().stream()
                 .map(a -> new AuditoriaResponseDTO(a.getId(), a.getFecha(), a.getUsuario(), a.getAccion(),
                         a.getDetalle(), a.getIp(), a.isExito()))
                 .toList());
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public void escribirReporte(String usuario, String accion, OutputStream salida) throws IOException {
+        var csv = new BufferedWriter(new OutputStreamWriter(salida, StandardCharsets.UTF_8));
+        csv.write("\uFEFFFecha;Usuario;Acción;Detalle;IP;Resultado\r\n");
+        try (var registros = repositorio.reporte(filtroUsuario(usuario), filtroAccion(accion))) {
+            var filas = registros.iterator();
+            while (filas.hasNext()) {
+                Auditoria a = filas.next();
+                csv.write(String.join(";", celdaCsv(a.getFecha().toString()), celdaCsv(a.getUsuario()),
+                        celdaCsv(a.getAccion()), celdaCsv(a.getDetalle()), celdaCsv(a.getIp()),
+                        celdaCsv(a.isExito() ? "Exitoso" : "Rechazado")));
+                csv.write("\r\n");
+            }
+        }
+        csv.flush();
+    }
+
+    private static String filtroUsuario(String usuario) {
+        return usuario == null ? "" : usuario.trim().toLowerCase(Locale.ROOT);
+    }
+
+    private static String filtroAccion(String accion) {
+        return accion == null ? "" : accion.trim().toUpperCase(Locale.ROOT);
+    }
+
+    private static String celdaCsv(String valor) {
+        String texto = valor == null ? "" : valor;
+        String inicio = texto.stripLeading();
+        // Evita que una hoja de cálculo ejecute campos de texto como fórmulas.
+        if (!inicio.isEmpty() && "=+-@".indexOf(inicio.charAt(0)) >= 0) {
+            texto = "'" + texto;
+        }
+        return "\"" + texto.replace("\"", "\"\"") + "\"";
     }
 
     private static String ipActual() {

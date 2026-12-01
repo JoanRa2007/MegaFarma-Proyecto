@@ -34,3 +34,5 @@ build/
 
 ### Base H2 del perfil local ###
 data/
+
+/traspaso-correo.local.properties

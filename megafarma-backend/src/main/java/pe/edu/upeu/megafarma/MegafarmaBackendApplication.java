@@ -5,7 +5,7 @@ import org.springframework.boot.autoconfigure.SpringBootApplication;
 
 // @SpringBootApplication: clase principal: activa la autoconfiguracion y el escaneo de componentes
 @SpringBootApplication
-public class MegafarmaBackendApplication {
+public class    MegafarmaBackendApplication {
 
 	// punto de entrada: arranca Spring Boot y el servidor web embebido (Tomcat)
 	public static void main(String[] args) {

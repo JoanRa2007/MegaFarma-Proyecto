@@ -21,6 +21,8 @@ import org.springframework.security.core.AuthenticationException;
 import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
+import pe.edu.upeu.megafarma.security.SesionAdminVigente;
+import pe.edu.upeu.megafarma.security.TraspasoAdmin;
 import pe.edu.upeu.megafarma.dto.auth.LoginRequestDTO;
 import pe.edu.upeu.megafarma.dto.auth.LoginResponseDTO;
 import pe.edu.upeu.megafarma.dto.auth.UsuarioResponseDTO;
@@ -47,6 +49,8 @@ public class AuthServiceImpl implements AuthService {
     private final LimitadorIntentosLogin limitador;
     private final TokensRevocados tokensRevocados;
     private final AuditoriaService auditoria;
+    private final SesionAdminVigente sesionAdmin;
+    private final TraspasoAdmin traspasoAdmin;
     private final int maxIntentosFallidos;
     private final PasswordEncoder passwordEncoder;
 
@@ -57,6 +61,8 @@ public class AuthServiceImpl implements AuthService {
                            LimitadorIntentosLogin limitador,
                            TokensRevocados tokensRevocados,
                            AuditoriaService auditoria,
+                           SesionAdminVigente sesionAdmin,
+                           TraspasoAdmin traspasoAdmin,
                            @Value("${app.seguridad.max-intentos-fallidos:5}") int maxIntentosFallidos,
                            PasswordEncoder passwordEncoder) {
         this.passwordEncoder = passwordEncoder;
@@ -67,6 +73,8 @@ public class AuthServiceImpl implements AuthService {
         this.limitador = limitador;
         this.tokensRevocados = tokensRevocados;
         this.auditoria = auditoria;
+        this.sesionAdmin = sesionAdmin;
+        this.traspasoAdmin = traspasoAdmin;
         this.maxIntentosFallidos = maxIntentosFallidos;
     }
 
@@ -99,17 +107,22 @@ public class AuthServiceImpl implements AuthService {
             }
 
             String rol = usuario.getRol().getNombre();
+            String token = jwtService.generarToken(principal);
+            if (PermisosPorRol.ADMIN.equals(rol)) {
+                LoginResponseDTO traspaso = traspasoAdmin.iniciar(username, token);
+                if (traspaso != null) return traspaso;
+            }
             auditoria.registrarDe(username, "LOGIN_OK", "Rol " + rol, true);
 
             return new LoginResponseDTO(
-                    jwtService.generarToken(principal),
+                    token,
                     "Bearer",
                     jwtService.getExpiracionSegundos(),
                     usuario.getUsername(),
                     usuario.getNombreCompleto(),
                     rol,
                     PermisosPorRol.permisos(rol),
-                    usuario.isDebeCambiarPassword());
+                    usuario.isDebeCambiarPassword(), null, null, null);
 
         } catch (BadCredentialsException ex) {
             limitador.registrarFallo(ip);
@@ -135,6 +148,7 @@ public class AuthServiceImpl implements AuthService {
     @Override
     public void logout(String token) {
         Claims claims = jwtService.leerClaims(token);
+        sesionAdmin.cerrar(claims.getSubject(), claims.getId());
         tokensRevocados.revocar(claims.getId(), claims.getExpiration().toInstant());
         auditoria.registrar("LOGOUT", "Token revocado", true);
     }

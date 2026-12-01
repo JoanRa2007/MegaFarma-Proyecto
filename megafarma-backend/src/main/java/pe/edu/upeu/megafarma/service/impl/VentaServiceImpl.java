@@ -348,7 +348,7 @@ public class VentaServiceImpl implements VentaService {
 
     /* Medios que exigen numero de operacion (billeteras y transferencias). */
     private static final java.util.Set<MedioPago> CON_OPERACION =
-            java.util.EnumSet.of(MedioPago.YAPE, MedioPago.PLIN, MedioPago.TRANSFERENCIA);
+            java.util.EnumSet.of(MedioPago.TRANSFERENCIA);
 
     /*
      * Registra las formas de pago y calcula el vuelto.
@@ -404,7 +404,8 @@ public class VentaServiceImpl implements VentaService {
 
         for (pe.edu.upeu.megafarma.dto.venta.PagoRequestDTO p : pagos) {
             if (p.getMedio() != MedioPago.EFECTIVO) {
-                venta.agregarPago(nuevoPago(p.getMedio(), p.getMonto(), p.getReferencia().trim()));
+                String referencia = p.getReferencia() == null ? null : p.getReferencia().trim();
+                venta.agregarPago(nuevoPago(p.getMedio(), p.getMonto(), referencia));
             }
         }
         if (efectivo.signum() > 0) {

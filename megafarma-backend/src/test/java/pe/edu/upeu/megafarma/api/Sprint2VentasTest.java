@@ -43,6 +43,10 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 @SpringBootTest
 @ActiveProfiles("test")
+@org.springframework.test.context.jdbc.Sql(statements = {
+    "DELETE FROM traspaso_admin",
+    "UPDATE usuarios SET sesion_admin_jti=NULL, sesion_admin_expira=NULL"
+})
 class Sprint2VentasTest {
 
     @Autowired
@@ -236,11 +240,16 @@ class Sprint2VentasTest {
         return JsonPath.read(cuerpo(r), "$.stockDisponible");
     }
 
+    private String tokenAdminPrueba;
+
     private String bearer(String username, String password) throws Exception {
+        if ("admin".equals(username) && tokenAdminPrueba != null) return tokenAdminPrueba;
         MvcResult r = mvc.perform(post("/api/v1/auth/login").contentType(MediaType.APPLICATION_JSON)
                         .content("{\"username\":\"%s\",\"password\":\"%s\"}".formatted(username, password)))
                 .andExpect(status().isOk()).andReturn();
-        return "Bearer " + JsonPath.read(cuerpo(r), "$.token");
+        String token = "Bearer " + JsonPath.read(cuerpo(r), "$.token");
+        if ("admin".equals(username)) tokenAdminPrueba = token;
+        return token;
     }
 
     private static String venta(long producto, int cantidad, String clave) {

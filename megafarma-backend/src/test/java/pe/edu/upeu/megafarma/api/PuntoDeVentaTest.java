@@ -40,6 +40,10 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 @SpringBootTest
 @ActiveProfiles("test")
+@org.springframework.test.context.jdbc.Sql(statements = {
+    "DELETE FROM traspaso_admin",
+    "UPDATE usuarios SET sesion_admin_jti=NULL, sesion_admin_expira=NULL"
+})
 class PuntoDeVentaTest {
 
     @Autowired
@@ -56,6 +60,18 @@ class PuntoDeVentaTest {
 
     // ===================== Pagos =====================
 
+    @Test
+    void billeterasSinReferencia() throws Exception {
+        long producto = productoConStock("7.50", 4);
+        for (String medio : java.util.List.of("YAPE", "PLIN")) {
+            String pagos = "[{\"medio\":\"" + medio + "\",\"monto\":15.00}]";
+            mvc.perform(post("/api/v1/ventas").header("Authorization", admin).contentType(MediaType.APPLICATION_JSON)
+                            .content(venta(producto, 2, pagos, null, null)))
+                    .andExpect(status().isCreated())
+                    .andExpect(jsonPath("$.medioPago").value(medio));
+        }
+        assertThat(stockDisponible(producto)).isZero();
+    }
     @Test
     @DisplayName("efectivo con vuelto: paga S/ 20 por S/ 15 y recibe S/ 5 de vuelto")
     void efectivoConVuelto() throws Exception {
@@ -97,7 +113,7 @@ class PuntoDeVentaTest {
     }
 
     @Test
-    @DisplayName("pagos inválidos: monto insuficiente, Yape sin operación, tarjeta sin 4 dígitos, tarjeta mayor al total")
+    @DisplayName("pagos inválidos: monto insuficiente, transferencia sin operación, tarjeta sin 4 dígitos, tarjeta mayor al total")
     void pagosInvalidos() throws Exception {
         long producto = productoConStock("7.50", 10);
 
@@ -107,7 +123,7 @@ class PuntoDeVentaTest {
                 .andExpect(jsonPath("$.message", startsWith("Falta pagar S/ 5.00")));
 
         mvc.perform(post("/api/v1/ventas").header("Authorization", admin).contentType(MediaType.APPLICATION_JSON)
-                        .content(venta(producto, 2, "[{\"medio\":\"YAPE\",\"monto\":15.00}]", null, null)))
+                        .content(venta(producto, 2, "[{\"medio\":\"TRANSFERENCIA\",\"monto\":15.00}]", null, null)))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.message", containsString("número de operación")));
 
@@ -359,11 +375,16 @@ class PuntoDeVentaTest {
         return JsonPath.read(cuerpo(r), "$.stockDisponible");
     }
 
+    private String tokenAdminPrueba;
+
     private String bearer(String username, String password) throws Exception {
+        if ("admin".equals(username) && tokenAdminPrueba != null) return tokenAdminPrueba;
         MvcResult r = mvc.perform(post("/api/v1/auth/login").contentType(MediaType.APPLICATION_JSON)
                         .content("{\"username\":\"%s\",\"password\":\"%s\"}".formatted(username, password)))
                 .andExpect(status().isOk()).andReturn();
-        return "Bearer " + JsonPath.read(cuerpo(r), "$.token");
+        String token = "Bearer " + JsonPath.read(cuerpo(r), "$.token");
+        if ("admin".equals(username)) tokenAdminPrueba = token;
+        return token;
     }
 
     private static String venta(long producto, int cantidad, String pagos, String tipo, Long cliente) {

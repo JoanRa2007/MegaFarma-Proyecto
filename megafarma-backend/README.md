@@ -32,6 +32,31 @@ El esquema de la base lo crea Flyway (`src/main/resources/db/migration`); Hibern
 
 ## Cómo ejecutarlo
 
+### Respaldo operativo de PostgreSQL
+
+Con el contenedor `megafarma-db` iniciado, ejecute en PowerShell desde la
+carpeta del backend. Elija una carpeta de acceso restringido fuera del código.
+
+```powershell
+.\scripts\Respaldar-PostgreSQL.ps1 -Carpeta 'C:\Respaldos\MegaFarma'
+```
+
+El script genera un archivo de PostgreSQL en formato `.dump`. Para comprobar
+su recuperación, restáurelo en una base de prueba vacía con DBeaver o
+`pg_restore`. En la web, Seguridad permite descargar un CSV de la bitácora
+con los filtros de usuario y acción vigentes.
+
+En Render, configure `RESEND_API_KEY` (clave con permiso de envío) y
+`MEGAFARMA_CORREO_ADMIN` (destinatario del código para la cuenta `admin`)
+en las variables de entorno del backend. El remitente de prueba de Resend
+solo entrega al correo de la cuenta de Resend. Para usar un dominio
+verificado, configure también `MEGAFARMA_RESEND_REMITENTE`.
+En desarrollo, puede utilizar estas variables en el archivo ignorado
+`traspaso-correo.local.properties`. También se admite SMTP con STARTTLS
+mediante `SPRING_MAIL_HOST`, `SPRING_MAIL_PORT`, `SPRING_MAIL_USERNAME` y
+`SPRING_MAIL_PASSWORD`. Sin un proveedor configurado se mantiene el
+traspaso con la aprobación de la sesión activa.
+
 Requisito: **Java 21**. Maven no hace falta: el proyecto trae su wrapper (`mvnw`).
 
 ### Opción A · PostgreSQL con Docker (perfil `dev`, por defecto)

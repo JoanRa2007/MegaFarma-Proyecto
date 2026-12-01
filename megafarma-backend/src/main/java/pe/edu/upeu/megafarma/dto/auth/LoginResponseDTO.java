@@ -32,4 +32,7 @@ public class LoginResponseDTO {
     private List<String> permisos;
     /* TRUE si entro con una contrasena temporal y debe cambiarla. */
     private boolean debeCambiarPassword;
+    private String solicitud;
+    private String estado;
+    private Long codigoRestanteMs;
 }

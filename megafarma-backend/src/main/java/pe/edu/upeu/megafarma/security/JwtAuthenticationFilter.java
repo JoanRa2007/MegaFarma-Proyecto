@@ -35,12 +35,14 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
     private final JwtService jwtService;
     private final UserDetailsService userDetailsService;
     private final TokensRevocados tokensRevocados;
+    private final SesionAdminVigente sesionAdmin;
 
     public JwtAuthenticationFilter(JwtService jwtService, UserDetailsService userDetailsService,
-                                   TokensRevocados tokensRevocados) {
+                                   TokensRevocados tokensRevocados, SesionAdminVigente sesionAdmin) {
         this.jwtService = jwtService;
         this.userDetailsService = userDetailsService;
         this.tokensRevocados = tokensRevocados;
+        this.sesionAdmin = sesionAdmin;
     }
 
     @Override
@@ -61,7 +63,10 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                 if (!tokensRevocados.estaRevocado(claims.getId())) {
                     UserDetails usuario = userDetailsService.loadUserByUsername(claims.getSubject());
 
-                    if (usuario.isEnabled() && usuario.isAccountNonLocked()) {
+                    boolean admin = usuario.getAuthorities().stream()
+                            .anyMatch(autoridad -> "ROLE_ADMIN".equals(autoridad.getAuthority()));
+                    if (usuario.isEnabled() && usuario.isAccountNonLocked()
+                            && (!admin || sesionAdmin.esVigente(claims.getSubject(), claims.getId()))) {
                         UsernamePasswordAuthenticationToken autenticacion =
                                 new UsernamePasswordAuthenticationToken(usuario, null, usuario.getAuthorities());
                         autenticacion.setDetails(new WebAuthenticationDetailsSource().buildDetails(request));

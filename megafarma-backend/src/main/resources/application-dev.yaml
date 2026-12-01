@@ -1,5 +1,7 @@
 # Perfil de desarrollo: PostgreSQL levantado con "docker compose up -d".
 spring:
+  config:
+    import: optional:file:./traspaso-correo.local.properties
   datasource:
     url: jdbc:postgresql://localhost:5433/megafarma
     username: megafarma
