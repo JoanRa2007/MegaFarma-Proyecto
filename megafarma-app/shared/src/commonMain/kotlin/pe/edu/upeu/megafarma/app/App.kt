@@ -3,6 +3,17 @@ package pe.edu.upeu.megafarma.app
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import kotlinx.coroutines.delay
+import pe.edu.upeu.megafarma.app.core.Resultado
+import pe.edu.upeu.megafarma.app.core.nuevaClave
+import pe.edu.upeu.megafarma.app.core.observarSalidaAdmin
+import pe.edu.upeu.megafarma.app.core.dejarDeObservarSalidaAdmin
+import pe.edu.upeu.megafarma.app.data.remote.MegafarmaApi
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -43,6 +54,9 @@ fun App() {
         } else {
             // Cada sesion tiene sus propios ViewModels: al cerrar sesion se descartan,
             // asi el siguiente usuario no ve lo que dejo el anterior (caja, filtros, formularios).
+            if (actual.rol == "ADMIN") {
+                AutorizacionAdmin(auth.servidor, actual.token)
+            }
             val propietario = remember(actual.username, actual.token) { ViewModelsDeSesion() }
             DisposableEffect(propietario) { onDispose { propietario.viewModelStore.clear() } }
             val cerrarSesion: () -> Unit = { scope.launch { auth.cerrarSesion() } }
@@ -63,6 +77,59 @@ fun App() {
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun AutorizacionAdmin(servidor: String, token: String) {
+    val api = koinInject<MegafarmaApi>()
+    val scope = rememberCoroutineScope()
+    var solicitud by remember(token) { mutableStateOf<String?>(null) }
+    var procesando by remember(token) { mutableStateOf(false) }
+    var error by remember(token) { mutableStateOf<String?>(null) }
+    val instancia = remember(token) { nuevaClave() }
+    DisposableEffect(servidor, token, instancia) {
+        observarSalidaAdmin(servidor, token, instancia)
+        onDispose { dejarDeObservarSalidaAdmin() }
+    }
+    LaunchedEffect(token, instancia) {
+        while (true) {
+            if (!procesando) {
+                val respuesta = api.avisoTraspaso(instancia)
+                if (respuesta is Resultado.Exito && !procesando) solicitud = respuesta.datos.id
+            }
+            delay(5_000)
+        }
+    }
+    solicitud?.let { id ->
+        fun decidir(autorizar: Boolean) {
+            if (procesando) return
+            procesando = true
+            error = null
+            scope.launch {
+                try {
+                    when (val resultado = api.decidirTraspaso(id, autorizar)) {
+                        is Resultado.Exito -> {
+                            if (resultado.datos.estado == "ERROR_CORREO") {
+                                error = "El correo no pudo enviarse. Puedes reintentar o rechazar la solicitud."
+                            } else {
+                                solicitud = null
+                            }
+                        }
+                        is Resultado.Error -> error = resultado.mensaje
+                    }
+                } finally {
+                    procesando = false
+                }
+            }
+        }
+        AlertDialog(
+            onDismissRequest = {},
+            title = { Text("Solicitud de inicio de sesión") },
+            text = { Text(error ?: "Otro dispositivo solicita entrar como Admin. Si lo autorizas, tu sesión se cerrará cuando el otro dispositivo complete el ingreso.") },
+            confirmButton = { Button(onClick = { decidir(true) }, enabled = !procesando) { Text("Autorizar") } },
+            dismissButton = { TextButton(onClick = { decidir(false) }, enabled = !procesando) { Text("Rechazar") } }
+        )
     }
 }
 

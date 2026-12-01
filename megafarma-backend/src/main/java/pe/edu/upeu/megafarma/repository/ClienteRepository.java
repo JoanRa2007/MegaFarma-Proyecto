@@ -27,6 +27,7 @@ public interface ClienteRepository extends JpaRepository<Cliente, Long> {
             SELECT c FROM Cliente c
             WHERE c.activo = true
               AND (LOWER(c.nombre) LIKE :patron OR c.numeroDocumento LIKE :patron)
+            ORDER BY (SELECT COUNT(v) FROM Venta v WHERE v.cliente = c AND v.estado = pe.edu.upeu.megafarma.enums.EstadoVenta.REGISTRADA) DESC, c.nombre, c.id
             """)
     Page<Cliente> buscar(@Param("patron") String patron, Pageable pageable);
 }

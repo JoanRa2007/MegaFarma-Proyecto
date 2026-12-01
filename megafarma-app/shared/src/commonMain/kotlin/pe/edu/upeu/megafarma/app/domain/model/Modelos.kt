@@ -187,7 +187,7 @@ data class PagoVenta(val medio: String, val monto: Double, val referencia: Strin
 
 /* Forma de pago que se envia al registrar la venta. */
 data class NuevoPago(val medio: MedioPago, val monto: Double, val referencia: String?) {
-    val requiereOperacion: Boolean get() = medio == MedioPago.YAPE || medio == MedioPago.PLIN || medio == MedioPago.TRANSFERENCIA
+    val requiereOperacion: Boolean get() = medio == MedioPago.TRANSFERENCIA
 }
 
 enum class TipoComprobante(val etiqueta: String) {

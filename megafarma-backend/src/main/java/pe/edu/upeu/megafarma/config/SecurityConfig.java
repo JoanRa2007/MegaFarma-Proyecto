@@ -32,6 +32,7 @@ import org.springframework.security.web.header.writers.ReferrerPolicyHeaderWrite
 import org.springframework.security.web.header.writers.StaticHeadersWriter;
 import org.springframework.web.cors.CorsConfigurationSource;
 import pe.edu.upeu.megafarma.security.JwtAuthenticationFilter;
+import pe.edu.upeu.megafarma.security.SesionAdminVigente;
 import pe.edu.upeu.megafarma.security.JwtService;
 import pe.edu.upeu.megafarma.security.RestAccessDeniedHandler;
 import pe.edu.upeu.megafarma.security.RestAuthenticationEntryPoint;
@@ -55,6 +56,7 @@ public class SecurityConfig {
 
     private static final String[] RUTAS_PUBLICAS = {
             "/api/v1/auth/login",
+            "/api/v1/auth/traspaso/continuar",
             "/api/health",
             "/error"
     };
@@ -71,13 +73,14 @@ public class SecurityConfig {
             JwtService jwtService,
             UserDetailsService userDetailsService,
             TokensRevocados tokensRevocados,
+            SesionAdminVigente sesionAdmin,
             CorsConfigurationSource corsConfigurationSource,
             RestAuthenticationEntryPoint authenticationEntryPoint,
             RestAccessDeniedHandler accessDeniedHandler,
             @Value("${app.swagger.habilitado:false}") boolean swaggerHabilitado) throws Exception {
 
         JwtAuthenticationFilter jwtFilter =
-                new JwtAuthenticationFilter(jwtService, userDetailsService, tokensRevocados);
+                new JwtAuthenticationFilter(jwtService, userDetailsService, tokensRevocados, sesionAdmin);
 
         http
                 // API sin estado con token en cabecera: no hay cookies que robar, CSRF no aplica.
@@ -110,6 +113,8 @@ public class SecurityConfig {
                         auth.requestMatchers(RUTAS_SWAGGER).permitAll();
                     }
                     auth
+                            .requestMatchers(HttpMethod.POST, "/api/v1/compras/*/pagos").hasRole("ADMIN")
+                            .requestMatchers("/api/v1/compras/**", "/api/v1/compras").hasAuthority("INVENTARIO_ESCRIBIR")
                             .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
 
                             // Catalogo: todos leen; ADMIN y ALMACENERO escriben
@@ -143,6 +148,9 @@ public class SecurityConfig {
                             .hasAuthority(REPORTES_VER.name())
 
                             // Usuarios, roles y bitacora: solo ADMIN
+                            .requestMatchers("/api/v1/auditoria/respaldo").denyAll()
+                            .requestMatchers("/api/v1/auditoria/reporte", "/api/v1/auth/traspaso",
+                                    "/api/v1/auth/traspaso/presencia").hasRole("ADMIN")
                             .requestMatchers("/api/v1/usuarios/**", "/api/v1/roles/**", "/api/v1/auditoria/**")
                             .hasAuthority(USUARIOS_ADMINISTRAR.name())
 

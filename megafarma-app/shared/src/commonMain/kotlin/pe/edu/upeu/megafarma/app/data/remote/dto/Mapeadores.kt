@@ -20,7 +20,10 @@ fun <T, R> PaginaDto<T>.aDominio(transformar: (T) -> R) = Pagina(
     contenido.map(transformar), pagina, totalPaginas, totalElementos
 )
 
-fun LoginResponseDto.aDominio() = Sesion(token, username, nombreCompleto, rol, permisos, debeCambiarPassword)
+fun LoginResponseDto.aDominio() = Sesion(
+    requireNotNull(token), requireNotNull(username), requireNotNull(nombreCompleto),
+    requireNotNull(rol), permisos.orEmpty(), debeCambiarPassword
+)
 
 fun CategoriaDto.aDominio() = Categoria(id, nombre)
 

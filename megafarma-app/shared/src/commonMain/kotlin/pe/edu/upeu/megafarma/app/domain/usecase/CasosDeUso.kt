@@ -9,6 +9,7 @@ import pe.edu.upeu.megafarma.app.domain.model.NuevaEntrada
 import pe.edu.upeu.megafarma.app.domain.model.Sesion
 import pe.edu.upeu.megafarma.app.domain.model.Venta
 import pe.edu.upeu.megafarma.app.domain.repository.AuthRepository
+import pe.edu.upeu.megafarma.app.domain.repository.ResultadoAcceso
 import pe.edu.upeu.megafarma.app.domain.repository.InventarioRepository
 import pe.edu.upeu.megafarma.app.domain.repository.VentaRepository
 
@@ -18,7 +19,8 @@ import pe.edu.upeu.megafarma.app.domain.repository.VentaRepository
  */
 
 class IniciarSesionUseCase(private val repositorio: AuthRepository) {
-    suspend operator fun invoke(usuario: String, clave: String, servidor: String): Resultado<Sesion> {
+    suspend operator fun invoke(usuario: String, clave: String, servidor: String):
+        Resultado<ResultadoAcceso> {
         if (usuario.isBlank() || clave.isBlank()) {
             return Resultado.Error("Ingrese usuario y contraseña")
         }

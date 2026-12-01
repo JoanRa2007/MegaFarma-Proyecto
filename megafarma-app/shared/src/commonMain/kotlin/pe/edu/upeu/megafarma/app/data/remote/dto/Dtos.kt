@@ -12,13 +12,21 @@ data class LoginRequestDto(val username: String, val password: String)
 
 @Serializable
 data class LoginResponseDto(
-    val token: String,
-    val username: String,
-    val nombreCompleto: String,
-    val rol: String,
-    val permisos: List<String> = emptyList(),
-    val debeCambiarPassword: Boolean = false
+    val token: String? = null,
+    val username: String? = null,
+    val nombreCompleto: String? = null,
+    val rol: String? = null,
+    val permisos: List<String>? = null,
+    val debeCambiarPassword: Boolean = false,
+    val solicitud: String? = null,
+    val estado: String? = null,
+    val codigoRestanteMs: Long? = null
 )
+
+@Serializable data class ContinuarTraspasoDto(val solicitud: String, val codigo: String? = null)
+@Serializable data class DecidirTraspasoDto(val id: String, val autorizar: Boolean)
+@Serializable data class AvisoTraspasoDto(val id: String? = null)
+@Serializable data class EstadoTraspasoDto(val estado: String)
 
 @Serializable
 data class CambioPasswordDto(val actual: String, val nueva: String)

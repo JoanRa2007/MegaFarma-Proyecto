@@ -1,12 +1,14 @@
 package pe.edu.upeu.megafarma.app.presentation.tema
 
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.unit.dp
 
 /*
@@ -85,8 +87,12 @@ object ColoresMarca {
     val menuDivisor = Color(0xFF26292B)
 
     /* Degradado de la pantalla de inicio de sesion y de la bienvenida. */
+    val degradadoPanel = listOf(Color(0xFF102D45), Color(0xFF075469), Color(0xFF08665D))
     val degradado = listOf(Color(0xFF4DB5AB), Color(0xFF009786), Color(0xFF1F6F68))
 }
+
+internal val ColorScheme.azulContenido: Color
+    get() = if (surface.luminance() < 0.25f) Color(0xFF74DAF2) else Color(0xFF00657A)
 
 private val Formas = Shapes(
     extraSmall = RoundedCornerShape(6.dp),

@@ -2,6 +2,8 @@ package pe.edu.upeu.megafarma.app.data.remote
 
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
+import io.ktor.client.plugins.timeout
+import io.ktor.http.Url
 import io.ktor.client.request.delete
 import io.ktor.client.request.get
 import io.ktor.client.request.parameter
@@ -15,6 +17,7 @@ import io.ktor.http.HttpStatusCode
 import io.ktor.http.contentType
 import io.ktor.http.isSuccess
 import kotlinx.coroutines.CancellationException
+import pe.edu.upeu.megafarma.app.data.remote.dto.*
 import pe.edu.upeu.megafarma.app.core.Resultado
 import pe.edu.upeu.megafarma.app.core.TAMANIO_TABLA
 import pe.edu.upeu.megafarma.app.data.local.SesionManager
@@ -52,18 +55,62 @@ class MegafarmaApi(
     private val client: HttpClient,
     private val sesion: SesionManager
 ) {
+    suspend fun compras(): Resultado<List<CompraDto>> = llamar { get(url("/compras")) }
+    suspend fun recibir(request: RecepcionDto): Resultado<Unit> = llamar {
+        post(url("/compras")) { contentType(ContentType.Application.Json); setBody(request) }
+    }
+    suspend fun abonar(id: Long, request: AbonoDto): Resultado<Unit> = llamar {
+        post(url("/compras/$id/pagos")) { contentType(ContentType.Application.Json); setBody(request) }
+    }
+    suspend fun lineas(id: Long): Resultado<List<LineaCompraDto>> = llamar { get(url("/compras/$id/lineas")) }
+    suspend fun pagos(id: Long): Resultado<List<PagoCompraDto>> = llamar { get(url("/compras/$id/pagos")) }
+
     private fun url(ruta: String) = "${sesion.servidor}/api/v1$ruta"
 
     // ---------- Autenticacion ----------
-    suspend fun login(servidor: String, request: LoginRequestDto): Resultado<LoginResponseDto> = llamar {
+    suspend fun login(servidor: String, request: LoginRequestDto): Resultado<LoginResponseDto> = llamar(servidor) {
         post("$servidor/api/v1/auth/login") {
+            if (Url(servidor).host in setOf("localhost", "127.0.0.1", "10.0.2.2")) {
+                timeout { requestTimeoutMillis = 4_000 }
+            }
             contentType(ContentType.Application.Json)
             setBody(request)
         }
     }
 
+    suspend fun continuarTraspaso(servidor: String, solicitud: String, codigo: String?): Resultado<LoginResponseDto> =
+        llamar(servidor) {
+            post("$servidor/api/v1/auth/traspaso/continuar") {
+                contentType(ContentType.Application.Json)
+                setBody(ContinuarTraspasoDto(solicitud, codigo))
+            }
+        }
+
+    suspend fun avisoTraspaso(instancia: String): Resultado<AvisoTraspasoDto> = llamar {
+        post(url("/auth/traspaso/presencia")) {
+            parameter("instancia", instancia)
+            contentType(ContentType.Text.Plain)
+            setBody("ACTIVA")
+        }
+    }
+
+    suspend fun decidirTraspaso(id: String, autorizar: Boolean): Resultado<EstadoTraspasoDto> = llamar {
+        post(url("/auth/traspaso")) {
+            contentType(ContentType.Application.Json)
+            setBody(DecidirTraspasoDto(id, autorizar))
+        }
+    }
+
     /* Revoca el token en el servidor: aunque alguien lo hubiera copiado, deja de servir. */
     suspend fun logout(): Resultado<Unit> = llamar { post(url("/auth/logout")) }
+
+    suspend fun descargarReporteAuditoria(usuario: String, accion: String): Resultado<ByteArray> = llamar {
+        get(url("/auditoria/reporte")) {
+            timeout { requestTimeoutMillis = 60_000 }
+            if (usuario.isNotBlank()) parameter("usuario", usuario)
+            if (accion.isNotBlank()) parameter("accion", accion)
+        }
+    }
 
     /* Datos del usuario que tiene la sesion abierta (Mi perfil). */
     suspend fun perfil(): Resultado<UsuarioDto> = llamar { get(url("/auth/me")) }
@@ -268,7 +315,8 @@ class MegafarmaApi(
      *  - otro error: lee el campo "message" del JSON de error del backend.
      *  - sin conexion: mensaje claro en vez de una excepcion.
      */
-    private suspend inline fun <reified T> llamar(crossinline peticion: suspend HttpClient.() -> HttpResponse): Resultado<T> {
+    private suspend inline fun <reified T> llamar(servidor: String = sesion.servidor, crossinline peticion: suspend HttpClient.() -> HttpResponse): Resultado<T> {
+        val tokenEnviado = sesion.token
         return try {
             val respuesta = client.peticion()
             if (respuesta.status.isSuccess()) {
@@ -276,7 +324,7 @@ class MegafarmaApi(
                 val datos = if (T::class == Unit::class) Unit as T else respuesta.body<T>()
                 Resultado.Exito(datos)
             } else {
-                if (respuesta.status == HttpStatusCode.Unauthorized && sesion.token != null) {
+                if (respuesta.status == HttpStatusCode.Unauthorized && tokenEnviado != null && sesion.token == tokenEnviado) {
                     sesion.cerrar()
                 }
                 Resultado.Error(mensajeDeError(respuesta), respuesta.status.value)
@@ -284,7 +332,7 @@ class MegafarmaApi(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            Resultado.Error("No se pudo conectar con el servidor (${sesion.servidor}). Revise que el backend esté encendido.")
+            Resultado.Error("El servidor en $servidor no respondió. Compruebe que el backend esté iniciado e intente nuevamente.")
         }
     }
 

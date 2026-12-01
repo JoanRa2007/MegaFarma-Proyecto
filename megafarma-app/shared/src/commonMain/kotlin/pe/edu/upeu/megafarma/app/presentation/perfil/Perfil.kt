@@ -100,11 +100,12 @@ fun PerfilScreen(sesion: Sesion, viewModel: PerfilViewModel = koinViewModel()) {
         estado.aviso?.let { Aviso(it, false, viewModel::cerrarAviso) }
 
         Panel(Modifier.fillMaxWidth().widthIn(max = 720.dp)) {
+            val nombre = estado.usuario?.nombreCompleto ?: sesion.nombreCompleto
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Avatar(sesion.nombreCompleto, 56)
+                Avatar(nombre, 56)
                 Spacer(Modifier.width(14.dp))
                 Column(Modifier.weight(1f)) {
-                    Text(sesion.nombreCompleto, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+                    Text(nombre, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
                     Text(sesion.username, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 Etiqueta(sesion.rol, ColoresEstado.info)
@@ -116,9 +117,14 @@ fun PerfilScreen(sesion: Sesion, viewModel: PerfilViewModel = koinViewModel()) {
                 estado.cargando && estado.usuario == null -> Cargando()
                 estado.error != null -> MensajeError(estado.error!!) { viewModel.cargar() }
                 else -> estado.usuario?.let { u ->
+                    Text("Identificación", style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.primary)
                     Dato("Nombres", u.nombres ?: u.nombreCompleto)
                     Dato("Apellidos", u.apellidos)
                     Dato("DNI", u.dni)
+                    Spacer(Modifier.height(12.dp))
+                    Text("Contacto", style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.primary)
                     Dato("Teléfono", u.telefono)
                     Dato("Correo", u.correo)
                     Text(
@@ -149,7 +155,7 @@ fun PerfilScreen(sesion: Sesion, viewModel: PerfilViewModel = koinViewModel()) {
 private fun Dato(etiqueta: String, valor: String?) {
     Row(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
         Text(etiqueta, Modifier.width(110.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text(valor?.ifBlank { null } ?: "—", fontWeight = FontWeight.Medium)
+        Text(valor?.ifBlank { null } ?: "Sin registrar", fontWeight = FontWeight.Medium)
     }
 }
 

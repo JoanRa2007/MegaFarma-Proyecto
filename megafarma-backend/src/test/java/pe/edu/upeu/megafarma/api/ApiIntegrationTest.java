@@ -47,6 +47,10 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @SpringBootTest
 // @ActiveProfiles: usa application-test.yaml (base H2 en memoria)
 @ActiveProfiles("test")
+@org.springframework.test.context.jdbc.Sql(statements = {
+    "DELETE FROM traspaso_admin",
+    "UPDATE usuarios SET sesion_admin_jti=NULL, sesion_admin_expira=NULL"
+})
 class ApiIntegrationTest {
 
     // @Autowired: Spring inyecta aqui el objeto que administra
@@ -670,14 +674,18 @@ class ApiIntegrationTest {
 
     // ===================== Apoyo =====================
 
+    private String tokenAdminPrueba;
+
     private String bearer(String username, String password) throws Exception {
+        if ("admin".equals(username) && tokenAdminPrueba != null) return tokenAdminPrueba;
         MvcResult resultado = mvc.perform(post("/api/v1/auth/login")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(credenciales(username, password)))
                 .andExpect(status().isOk())
                 .andReturn();
-        String token = JsonPath.read(cuerpo(resultado), "$.token");
-        return "Bearer " + token;
+        String token = "Bearer " + JsonPath.read(cuerpo(resultado), "$.token");
+        if ("admin".equals(username)) tokenAdminPrueba = token;
+        return token;
     }
 
     private long categoriaId() throws Exception {

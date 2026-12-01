@@ -111,6 +111,38 @@ private fun Logo(fondo: Color, color: Color) {
 
 @Composable
 private fun Formulario(estado: LoginUiState, viewModel: LoginViewModel, modifier: Modifier) {
+    if (estado.solicitud != null) {
+        Column(modifier, verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            Text(if (estado.solicitaCodigo) "Verificar código" else "Esperando autorización",
+                style = MaterialTheme.typography.headlineSmall)
+            Text(if (estado.solicitaCodigo) "Ingresa el código de seis dígitos enviado al correo de Admin."
+                else "Responde a la solicitud desde el dispositivo donde Admin tiene la sesión abierta.")
+            if (estado.solicitaCodigo) {
+                val vencido = estado.segundosCodigo == 0L
+                estado.segundosCodigo?.let { segundos ->
+                    val minutos = (segundos / 60).toString().padStart(2, '0')
+                    val resto = (segundos % 60).toString().padStart(2, '0')
+                    Text(
+                        if (vencido) "00:00 · El código venció. Vuelve al inicio de sesión para solicitar otro."
+                        else "El código vence en $minutos:$resto",
+                        color = if (vencido) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+                        style = MaterialTheme.typography.titleSmall
+                    )
+                }
+                OutlinedTextField(value = estado.codigo, onValueChange = viewModel::cambiarCodigo,
+                    label = { Text("Código de verificación") }, singleLine = true,
+                    enabled = !vencido, modifier = Modifier.fillMaxWidth())
+                Button(onClick = { viewModel.consultarTraspaso(enviarCodigo = true) },
+                    enabled = estado.codigo.length == 6 && !estado.cargando && !vencido) { Text("Verificar") }
+            }
+            estado.error?.let {
+                Text(it, color = MaterialTheme.colorScheme.error)
+                if (!estado.solicitaCodigo) TextButton(onClick = { viewModel.consultarTraspaso() }) { Text("Volver a comprobar") }
+            }
+            OutlinedButton(onClick = viewModel::volverAlLogin, enabled = !estado.cargando) { Text("Volver al inicio de sesión") }
+        }
+        return
+    }
     var verClave by remember { mutableStateOf(false) }
     var verAyuda by remember { mutableStateOf(false) }
     var toques by remember { mutableStateOf(0) }

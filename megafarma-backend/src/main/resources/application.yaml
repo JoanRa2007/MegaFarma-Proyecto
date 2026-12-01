@@ -1,4 +1,12 @@
 spring:
+  mail:
+    properties:
+      "[mail.smtp.connectiontimeout]": 4000
+      "[mail.smtp.timeout]": 4000
+      "[mail.smtp.writetimeout]": 4000
+      "[mail.smtp.auth]": true
+      "[mail.smtp.starttls.enable]": true
+      "[mail.smtp.starttls.required]": true
   application:
     name: MegafarmaBackend
   profiles:
@@ -57,6 +65,8 @@ app:
     secret: ${APP_JWT_SECRET:bWVnYWZhcm1hLWNsYXZlLWRlLWRlc2Fycm9sbG8tc29sby1wYXJhLXBydWViYXMtbG9jYWxlcy0yMDI2LXVwZXU=}
     expiracion-minutos: 480
   seguridad:
+    traspaso:
+      destino: ${MEGAFARMA_CORREO_ADMIN:}
     max-intentos-fallidos: 5
     # Fallos de inicio de sesion permitidos por IP en 60 segundos (fuerza bruta).
     max-fallos-por-ip: 10

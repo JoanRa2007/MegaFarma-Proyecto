@@ -1,6 +1,10 @@
 package pe.edu.upeu.megafarma.app.presentation.ventas
 
 import pe.edu.upeu.megafarma.app.presentation.componentes.Tarjeta
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import org.jetbrains.compose.resources.decodeToImageBitmap
+import pe.edu.upeu.megafarma.app.recursos.Res
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
@@ -8,6 +12,9 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -40,6 +47,10 @@ import pe.edu.upeu.megafarma.app.domain.repository.ProductoRepository
 import pe.edu.upeu.megafarma.app.domain.repository.VentaRepository
 import pe.edu.upeu.megafarma.app.domain.usecase.RegistrarVentaUseCase
 import pe.edu.upeu.megafarma.app.presentation.componentes.Campo
+import pe.edu.upeu.megafarma.app.presentation.componentes.Iconos
+import pe.edu.upeu.megafarma.app.presentation.componentes.Insignia
+import pe.edu.upeu.megafarma.app.presentation.tema.ColoresMarca
+import pe.edu.upeu.megafarma.app.presentation.tema.azulContenido
 import pe.edu.upeu.megafarma.app.presentation.componentes.Titulo
 import pe.edu.upeu.megafarma.app.presentation.comprobante.ComprobanteDialog
 
@@ -80,7 +91,7 @@ data class NuevaVentaUiState(
     val pagosAEnviar: List<NuevoPago>
         get() = pagos.map { p ->
             val monto = p.monto.replace(',', '.').toDoubleOrNull()
-                ?: if (pagos.size == 1) total else 0.0
+                ?: if (pagos.size == 1 && p.medio == MedioPago.EFECTIVO && p.monto.isBlank()) total else 0.0
             NuevoPago(p.medio, monto, p.referencia.ifBlank { null })
         }
     val pagado: Double get() = pagosAEnviar.sumOf { it.monto }
@@ -88,7 +99,7 @@ data class NuevaVentaUiState(
     val vuelto: Double get() = (pagado - total).coerceAtLeast(0.0)
 
     /* Medios que aun no se usan: cada medio aparece una sola vez en el pago mixto. */
-    val mediosLibres: List<MedioPago> get() = MedioPago.entries.filter { m -> pagos.none { it.medio == m } }
+    val mediosLibres: List<MedioPago> get() = listOf(MedioPago.EFECTIVO, MedioPago.YAPE, MedioPago.PLIN).filter { m -> pagos.none { it.medio == m } }
 
     /* Lo que falta segun los montos escritos (un monto vacio cuenta como cero). */
     val faltaEscrita: Double
@@ -225,7 +236,7 @@ class NuevaVentaViewModel(
         // La fila nueva ya trae lo que falta pagar; el cajero solo ajusta si hace falta.
         val restante = e.faltaEscrita
         // Lo mas comun para completar un pago: Yape, luego Plin, tarjeta, transferencia y efectivo.
-        val preferencia = listOf(MedioPago.YAPE, MedioPago.PLIN, MedioPago.TARJETA, MedioPago.TRANSFERENCIA, MedioPago.EFECTIVO)
+        val preferencia = listOf(MedioPago.YAPE, MedioPago.PLIN, MedioPago.EFECTIVO)
         val medio = preferencia.first { it in e.mediosLibres }
         e.copy(
             pagos = e.pagos + PagoEditable(siguientePago++, medio, restante.montoTexto()),
@@ -316,8 +327,8 @@ fun NuevaVentaScreen(viewModel: NuevaVentaViewModel = koinViewModel()) {
                 LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     seccionBuscador(estado, viewModel)
                 }
-                Tarjeta(Modifier.weight(1.1f).fillMaxHeight()) {
-                    LazyColumn(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Tarjeta(Modifier.weight(1.1f)) {
+                    LazyColumn(contentPadding = PaddingValues(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         seccionVenta(estado, viewModel)
                     }
                 }
@@ -385,7 +396,20 @@ private fun LazyListScope.seccionBuscador(estado: NuevaVentaUiState, viewModel: 
 
 private fun LazyListScope.seccionVenta(estado: NuevaVentaUiState, viewModel: NuevaVentaViewModel) {
     // ---------- Cliente y comprobante ----------
-    item { Titulo("Cliente y comprobante") }
+    item {
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            color = MaterialTheme.colorScheme.primaryContainer,
+            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+            shape = MaterialTheme.shapes.medium
+        ) {
+            Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Insignia(Iconos.Persona, MaterialTheme.colorScheme.primary, 36)
+                Text("Cliente y comprobante", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            }
+        }
+    }
     item {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
@@ -413,7 +437,20 @@ private fun LazyListScope.seccionVenta(estado: NuevaVentaUiState, viewModel: Nue
     // ---------- Carrito ----------
     item { Titulo("Productos") }
     if (estado.carrito.isEmpty()) {
-        item { Text("Todavía no hay productos. Búsquelos y presione Agregar.", color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        item {
+            Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium,
+                color = MaterialTheme.colorScheme.azulContenido.copy(alpha = 0.09f)) {
+                Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Insignia(Iconos.Caja, MaterialTheme.colorScheme.azulContenido, 36)
+                    Column {
+                        Text("La venta aún está vacía", fontWeight = FontWeight.SemiBold)
+                        Text("Busca un producto y pulsa Agregar.", style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            }
+        }
     }
     items(estado.carrito, key = { "c-${it.producto.id}" }) { item ->
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -432,12 +469,29 @@ private fun LazyListScope.seccionVenta(estado: NuevaVentaUiState, viewModel: Nue
         }
     }
     item {
-        Text("Total: ${estado.total.soles()}", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+        Row(
+            Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium)
+                .background(Brush.horizontalGradient(ColoresMarca.degradadoPanel)).padding(18.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text("Total de la venta", style = MaterialTheme.typography.labelLarge, color = Color.White.copy(alpha = 0.83f))
+                Text(estado.total.soles(), style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.Bold, color = Color.White)
+            }
+            Insignia(Iconos.Recibo, Color.White)
+        }
     }
     item { HorizontalDivider() }
 
     // ---------- Pagos ----------
-    item { Titulo("Pago") }
+    item {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Insignia(Iconos.Recibo, MaterialTheme.colorScheme.azulContenido, 32)
+            Titulo("Pago")
+        }
+    }
     items(estado.pagos, key = { "pago-${it.id}" }) { pago ->
         FilaPago(pago, unico = estado.pagos.size == 1, estado.mediosLibres, viewModel)
     }
@@ -531,7 +585,7 @@ private fun FilaPago(pago: PagoEditable, unico: Boolean, libres: List<MedioPago>
             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                 opciones.forEach { m ->
                     DropdownMenuItem(text = { Text(m.etiqueta) }, onClick = {
-                        if (m != pago.medio) viewModel.cambiarPago(pago.id) { it.copy(medio = m, referencia = "") }
+                        if (m != pago.medio) viewModel.cambiarPago(pago.id) { it.copy(medio = m, monto = "", referencia = "") }
                         menu = false
                     })
                 }
@@ -567,7 +621,8 @@ private fun FilaPago(pago: PagoEditable, unico: Boolean, libres: List<MedioPago>
                     }
                 }
                 when (pago.medio) {
-                    MedioPago.YAPE, MedioPago.PLIN, MedioPago.TRANSFERENCIA -> Campo(
+                    MedioPago.YAPE, MedioPago.PLIN -> CobroQr(pago)
+                    MedioPago.TRANSFERENCIA -> Campo(
                         pago.referencia, { v -> viewModel.cambiarPago(pago.id) { it.copy(referencia = v.filter { c -> c.isLetterOrDigit() || c == '-' }.take(30)) } },
                         "N.° de operación de ${pago.medio.etiqueta}"
                     )
@@ -587,19 +642,21 @@ private fun ClienteDialog(estado: NuevaVentaUiState, viewModel: NuevaVentaViewMo
     var tipo by remember { mutableStateOf("DNI") }
     var numero by remember { mutableStateOf("") }
     var nombre by remember { mutableStateOf("") }
+    var celular by remember { mutableStateOf("") }
 
     AlertDialog(
         onDismissRequest = viewModel::cerrarClientes,
-        title = { Text("Cliente") },
+        title = { Text("Clientes registrados") },
         text = {
             Column(Modifier.heightIn(max = 520.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Campo(estado.textoCliente, viewModel::cambiarTextoCliente, "Buscar por nombre o documento")
+                Text("Más compras primero", style = MaterialTheme.typography.labelMedium)
                 LazyColumn(Modifier.heightIn(max = 180.dp)) {
                     items(estado.clientes, key = { it.id }) { c ->
                         Row(Modifier.fillMaxWidth().clickable { viewModel.elegirCliente(c) }.padding(vertical = 8.dp)) {
                             Column {
                                 Text(c.nombre, fontWeight = FontWeight.SemiBold)
-                                Text("${c.tipoDocumento} ${c.numeroDocumento}", style = MaterialTheme.typography.bodySmall)
+                                Text("${c.tipoDocumento} ${c.numeroDocumento} · Cel. ${c.telefono ?: "Sin registrar"}", style = MaterialTheme.typography.bodySmall)
                             }
                         }
                     }
@@ -613,12 +670,45 @@ private fun ClienteDialog(estado: NuevaVentaUiState, viewModel: NuevaVentaViewMo
                 }
                 Campo(numero, { numero = it }, if (tipo == "RUC") "RUC (11 dígitos)" else if (tipo == "DNI") "DNI (8 dígitos)" else "Carné de extranjería")
                 Campo(nombre, { nombre = it }, if (tipo == "RUC") "Razón social" else "Nombre completo")
+                Campo(celular, { celular = it.filter(Char::isDigit).take(9) }, "Celular (9 dígitos)", numerico = true)
                 if (estado.errorCliente != null) Text(estado.errorCliente, color = MaterialTheme.colorScheme.error)
             }
         },
         confirmButton = {
-            Button(onClick = { viewModel.registrarCliente(DatosCliente(tipo, numero, nombre, null)) }) { Text("Registrar y elegir") }
+            Button(enabled = celular.length == 9 && nombre.isNotBlank() && numero.isNotBlank(), onClick = { viewModel.registrarCliente(DatosCliente(tipo, numero, nombre, celular)) }) { Text("Registrar y elegir") }
         },
         dismissButton = { TextButton(onClick = viewModel::cerrarClientes) { Text("Cancelar") } }
     )
+}
+
+@OptIn(org.jetbrains.compose.resources.ExperimentalResourceApi::class)
+@Composable
+private fun CobroQr(pago: PagoEditable) {
+    var abierto by remember(pago.medio, pago.monto) { mutableStateOf(false) }
+    val monto = pago.monto.replace(',', '.').toDoubleOrNull()
+    OutlinedButton(onClick = { abierto = true }, enabled = monto != null && monto.isFinite() && monto > 0) {
+        Text("Ver QR")
+    }
+    if (abierto) {
+        val imagen by produceState<androidx.compose.ui.graphics.ImageBitmap?>(null) {
+            value = try {
+                Res.readBytes("files/cobro.png").decodeToImageBitmap()
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                null
+            }
+        }
+        AlertDialog(onDismissRequest = { abierto = false },
+            title = { Text("Cobrar con " + pago.medio.etiqueta) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text("Monto: " + (monto ?: 0.0).soles(), style = MaterialTheme.typography.titleLarge)
+                    val qr = imagen
+                    if (qr != null) Image(qr, "QR de cobro", Modifier.fillMaxWidth().height(240.dp))
+                    else Text("QR del comercio pendiente de configurar")
+                }
+            },
+            confirmButton = { TextButton(onClick = { abierto = false }) { Text("Cerrar") } })
+    }
 }

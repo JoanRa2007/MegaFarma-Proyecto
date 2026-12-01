@@ -6,11 +6,13 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
@@ -49,6 +51,8 @@ import pe.edu.upeu.megafarma.app.presentation.componentes.Tabla
 import pe.edu.upeu.megafarma.app.presentation.componentes.MensajeError
 import pe.edu.upeu.megafarma.app.presentation.componentes.Vacio
 import pe.edu.upeu.megafarma.app.presentation.tema.ColoresEstado
+import pe.edu.upeu.megafarma.app.presentation.tema.azulContenido
+import pe.edu.upeu.megafarma.app.presentation.componentes.Insignia
 
 data class VentasUiState(
     // Filtros (HU-11). Vacios = mes actual.
@@ -241,28 +245,29 @@ fun VentasScreen(sesion: Sesion, viewModel: VentasViewModel = koinViewModel()) {
 
     Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
 
-        // ---------- Filtros por fecha (HU-11): se busca al elegir la fecha ----------
-        // Sin titulo propio: la barra superior ya dice "Ventas".
-        Row(Modifier.widthIn(max = 560.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            CampoFecha(estado.desde, viewModel::cambiarDesde, "Desde", Modifier.weight(1f))
-            CampoFecha(estado.hasta, viewModel::cambiarHasta, "Hasta", Modifier.weight(1f))
-        }
-
-        // Cuantas ventas hay en el periodo elegido.
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Surface(shape = CircleShape, color = MaterialTheme.colorScheme.primary.copy(alpha = 0.1f)) {
-                Row(Modifier.padding(horizontal = 14.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Iconos.Recibo, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("${estado.totalElementos} ventas", style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary)
-                    Text("  ·  ${estado.filtroAplicado}", style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+        val colores = MaterialTheme.colorScheme
+        val acento = colores.azulContenido
+        Surface(
+            Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large,
+            color = lerp(colores.surface, acento, 0.09f),
+            border = BorderStroke(1.dp, acento.copy(alpha = 0.24f))
+        ) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Insignia(Iconos.Recibo, acento)
+                    Column(Modifier.weight(1f)) {
+                        Text("${estado.totalElementos} ventas", style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold, color = acento)
+                        Text(estado.filtroAplicado, style = MaterialTheme.typography.bodySmall)
+                    }
+                    if (estado.filtroAplicado != "Mes actual") {
+                        TextButton(onClick = viewModel::limpiar) { Text("Mes actual") }
+                    }
                 }
-            }
-            Spacer(Modifier.weight(1f))
-            if (estado.filtroAplicado != "Mes actual") {
-                TextButton(onClick = viewModel::limpiar) { Text("Volver al mes actual") }
+                Row(Modifier.widthIn(max = 560.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    CampoFecha(estado.desde, viewModel::cambiarDesde, "Desde", Modifier.weight(1f))
+                    CampoFecha(estado.hasta, viewModel::cambiarHasta, "Hasta", Modifier.weight(1f))
+                }
             }
         }
         estado.aviso?.let { Aviso(it, esError = false, onCerrar = viewModel::cerrarAviso) }
@@ -327,17 +332,21 @@ fun VentasScreen(sesion: Sesion, viewModel: VentasViewModel = koinViewModel()) {
 /* Tabla de ventas (pantallas anchas): una fila por venta, clic para ver el detalle. */
 @Composable
 private fun TablaVentas(ventas: List<Venta>, onVer: (Venta) -> Unit) {
+    val colores = MaterialTheme.colorScheme
+    val acento = colores.azulContenido
     Tabla {
         EncabezadoTabla(
             listOf(
                 Columna("N.° venta", 1.1f), Columna("Fecha", 1.2f), Columna("Comprobante", 1.3f),
                 Columna("Cliente", 1.6f), Columna("Vendedor", 1.3f), Columna("Pago", 1f),
                 Columna("Total", 0.9f), Columna("Estado", 1f), Columna("", 0.4f)
-            )
+            ),
+            fondo = lerp(colores.surface, acento, 0.15f), texto = acento
         )
         LazyColumn {
-            items(ventas, key = { it.id }) { v ->
-                FilaTabla(onClick = { onVer(v) }) {
+            itemsIndexed(ventas, key = { _, venta -> venta.id }) { indice, v ->
+                val fondo = if (indice % 2 == 0) Color.Transparent else lerp(colores.surface, acento, 0.04f)
+                FilaTabla(onClick = { onVer(v) }, fondo = fondo) {
                     Celda(v.numero, 1.1f, negrita = true)
                     Celda(v.fecha.fechaHora(), 1.2f, secundario = true)
                     Celda(v.numeroComprobante ?: "-", 1.3f)

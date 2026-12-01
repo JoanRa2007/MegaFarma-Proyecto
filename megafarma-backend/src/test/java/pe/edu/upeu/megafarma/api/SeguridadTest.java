@@ -48,6 +48,10 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 @SpringBootTest
 @ActiveProfiles("test")
+@org.springframework.test.context.jdbc.Sql(statements = {
+    "DELETE FROM traspaso_admin",
+    "UPDATE usuarios SET sesion_admin_jti=NULL, sesion_admin_expira=NULL"
+})
 class SeguridadTest {
 
     @Autowired
@@ -269,14 +273,54 @@ class SeguridadTest {
         };
     }
 
+    private String tokenAdminPrueba;
+
     private String bearer(String username, String password) throws Exception {
+        if ("admin".equals(username) && tokenAdminPrueba != null) return tokenAdminPrueba;
         MvcResult r = mvc.perform(post("/api/v1/auth/login").contentType(MediaType.APPLICATION_JSON)
                         .content(credenciales(username, password)))
                 .andExpect(status().isOk()).andReturn();
-        return "Bearer " + JsonPath.read(r.getResponse().getContentAsString(StandardCharsets.UTF_8), "$.token");
+        String token = "Bearer " + JsonPath.read(r.getResponse().getContentAsString(StandardCharsets.UTF_8), "$.token");
+        if ("admin".equals(username)) tokenAdminPrueba = token;
+        return token;
     }
 
     private static String credenciales(String username, String password) {
         return "{\"username\":\"%s\",\"password\":\"%s\"}".formatted(username, password);
+    }
+    @Test
+    void segundoLoginAdminEsperaAutorizacion() throws Exception {
+        String anterior = bearer("admin", "Admin123");
+        mvc.perform(get("/api/v1/auth/me").header("Authorization", anterior))
+                .andExpect(status().isOk());
+
+        MvcResult pendiente = mvc.perform(post("/api/v1/auth/login").contentType(MediaType.APPLICATION_JSON)
+                        .content(credenciales("admin", "Admin123")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.estado").value("PENDIENTE"))
+                .andExpect(jsonPath("$.token").doesNotExist()).andReturn();
+        String solicitud = JsonPath.read(pendiente.getResponse().getContentAsString(StandardCharsets.UTF_8), "$.solicitud");
+        String id = solicitud.substring(0, 36);
+        mvc.perform(get("/api/v1/auth/me").header("Authorization", anterior))
+                .andExpect(status().isOk());
+        mvc.perform(get("/api/v1/auth/traspaso").header("Authorization", anterior))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.id").value(id));
+        mvc.perform(post("/api/v1/auth/traspaso").header("Authorization", anterior)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"id\":\"%s\",\"autorizar\":true}".formatted(id)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.estado").value("APROBADA"));
+        MvcResult aprobada = mvc.perform(post("/api/v1/auth/traspaso/continuar").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"solicitud\":\"%s\"}".formatted(solicitud)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.token").isString()).andReturn();
+        String vigente = "Bearer " + JsonPath.read(aprobada.getResponse().getContentAsString(StandardCharsets.UTF_8), "$.token");
+        mvc.perform(get("/api/v1/auth/me").header("Authorization", anterior))
+                .andExpect(status().isUnauthorized());
+        mvc.perform(get("/api/v1/auth/me").header("Authorization", vigente))
+                .andExpect(status().isOk());
+
+        mvc.perform(post("/api/v1/auth/logout").header("Authorization", vigente))
+                .andExpect(status().isNoContent());
+        mvc.perform(get("/api/v1/auth/me").header("Authorization", vigente))
+                .andExpect(status().isUnauthorized());
     }
 }
