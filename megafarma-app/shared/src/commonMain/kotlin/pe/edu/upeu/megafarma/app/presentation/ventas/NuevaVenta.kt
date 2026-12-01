@@ -621,7 +621,7 @@ private fun FilaPago(pago: PagoEditable, unico: Boolean, libres: List<MedioPago>
                     }
                 }
                 when (pago.medio) {
-                    MedioPago.YAPE, MedioPago.PLIN -> CobroQr(pago)
+                    MedioPago.YAPE -> CobroQrYape(pago)
                     MedioPago.TRANSFERENCIA -> Campo(
                         pago.referencia, { v -> viewModel.cambiarPago(pago.id) { it.copy(referencia = v.filter { c -> c.isLetterOrDigit() || c == '-' }.take(30)) } },
                         "N.° de operación de ${pago.medio.etiqueta}"
@@ -630,7 +630,7 @@ private fun FilaPago(pago: PagoEditable, unico: Boolean, libres: List<MedioPago>
                         pago.referencia, { v -> viewModel.cambiarPago(pago.id) { it.copy(referencia = v.filter { c -> c.isDigit() }.take(4)) } },
                         "Últimos 4 dígitos de la tarjeta", numerico = true
                     )
-                    MedioPago.EFECTIVO -> Unit
+                    MedioPago.EFECTIVO, MedioPago.PLIN -> Unit
                 }
             }
         }
@@ -683,7 +683,7 @@ private fun ClienteDialog(estado: NuevaVentaUiState, viewModel: NuevaVentaViewMo
 
 @OptIn(org.jetbrains.compose.resources.ExperimentalResourceApi::class)
 @Composable
-private fun CobroQr(pago: PagoEditable) {
+private fun CobroQrYape(pago: PagoEditable) {
     var abierto by remember(pago.medio, pago.monto) { mutableStateOf(false) }
     val monto = pago.monto.replace(',', '.').toDoubleOrNull()
     OutlinedButton(onClick = { abierto = true }, enabled = monto != null && monto.isFinite() && monto > 0) {
@@ -692,7 +692,7 @@ private fun CobroQr(pago: PagoEditable) {
     if (abierto) {
         val imagen by produceState<androidx.compose.ui.graphics.ImageBitmap?>(null) {
             value = try {
-                Res.readBytes("files/cobro.png").decodeToImageBitmap()
+                Res.readBytes("files/cobro-yape.jpeg").decodeToImageBitmap()
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (_: Exception) {
@@ -700,13 +700,13 @@ private fun CobroQr(pago: PagoEditable) {
             }
         }
         AlertDialog(onDismissRequest = { abierto = false },
-            title = { Text("Cobrar con " + pago.medio.etiqueta) },
+            title = { Text("Cobrar con Yape") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text("Monto: " + (monto ?: 0.0).soles(), style = MaterialTheme.typography.titleLarge)
                     val qr = imagen
-                    if (qr != null) Image(qr, "QR de cobro", Modifier.fillMaxWidth().height(240.dp))
-                    else Text("QR del comercio pendiente de configurar")
+                    if (qr != null) Image(qr, "QR de cobro de Yape", Modifier.fillMaxWidth().height(240.dp))
+                    else Text("No se pudo mostrar el QR de Yape")
                 }
             },
             confirmButton = { TextButton(onClick = { abierto = false }) { Text("Cerrar") } })

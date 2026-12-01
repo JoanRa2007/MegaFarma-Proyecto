@@ -1,1 +1,1 @@
-Coloque la imagen del comercio en esta carpeta con el nombre cobro.png.
+Caja muestra cobro-yape.jpeg al seleccionar Yape e ingresar un monto válido.
