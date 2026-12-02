@@ -7,6 +7,7 @@ plugins {
     alias(libs.plugins.composeMultiplatform)
     alias(libs.plugins.composeCompiler)
     alias(libs.plugins.kotlinSerialization)
+    jacoco
 }
 
 kotlin {
@@ -31,6 +32,11 @@ kotlin {
         }
         androidResources {
             enable = true
+        }
+        // Pruebas unitarias en la JVM local (no requieren emulador).
+        withHostTestBuilder {
+        }.configure {
+            isIncludeAndroidResources = true
         }
     }
 
@@ -85,8 +91,61 @@ kotlin {
         }
         commonTest.dependencies {
             implementation(libs.kotlin.test)
+            implementation(libs.kotlinx.coroutines.test)
+            implementation(libs.ktor.client.mock)
+        }
+        // Pruebas de interfaz (Compose) en la JVM local con Robolectric.
+        val androidHostTest by getting {
+            dependencies {
+                implementation(libs.androidx.compose.ui.test.junit4)
+                implementation(libs.androidx.compose.ui.test.manifest)
+                implementation(libs.androidx.test.ext.junit)
+                implementation(libs.robolectric)
+            }
         }
     }
 }
 
 compose.resources { packageOfResClass = "pe.edu.upeu.megafarma.app.recursos" }
+
+// ---------------------------------------------------------------------------
+// Cobertura de pruebas (JaCoCo sobre las pruebas unitarias del cliente).
+// Kover no reconoce el plugin de librería KMP de AGP 9, por eso se usa JaCoCo.
+// ---------------------------------------------------------------------------
+jacoco {
+    toolVersion = "0.8.13"
+}
+
+tasks.withType<Test>().configureEach {
+    extensions.configure<org.gradle.testing.jacoco.plugins.JacocoTaskExtension> {
+        isEnabled = true
+        // Robolectric define las clases en su propio cargador, sin "code source":
+        // sin esta opcion JaCoCo ignora todo lo que ejecutan las pruebas de UI.
+        isIncludeNoLocationClasses = true
+        includes = mutableListOf("pe.edu.upeu.megafarma.*")
+    }
+}
+
+tasks.register<org.gradle.testing.jacoco.tasks.JacocoReport>("cobertura") {
+    group = "verification"
+    description = "Genera el reporte de cobertura de las pruebas unitarias (JVM) del cliente."
+    dependsOn("testAndroidHostTest")
+    reports {
+        xml.required.set(true)
+        html.required.set(true)
+        csv.required.set(false)
+    }
+    executionData.setFrom(layout.buildDirectory.file("jacoco/testAndroidHostTest.exec"))
+    classDirectories.setFrom(
+        files(layout.buildDirectory.dir("classes/kotlin/android/main")).asFileTree.matching {
+            exclude(
+                "**/R.class",
+                "**/R\$*.class",
+                "**/BuildConfig.*",
+                "**/generated/**",
+                "**/*\$ComposableSingletons*"
+            )
+        }
+    )
+    sourceDirectories.setFrom(files("src/commonMain/kotlin", "src/androidMain/kotlin"))
+}
