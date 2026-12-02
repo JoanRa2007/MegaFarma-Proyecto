@@ -110,7 +110,16 @@ enum class MedioPago(val etiqueta: String) {
     TARJETA("Tarjeta"),
     YAPE("Yape"),
     PLIN("Plin"),
-    TRANSFERENCIA("Transferencia")
+    TRANSFERENCIA("Transferencia");
+
+    /*
+     * PARA ESTUDIAR: Yape, Plin y transferencia exigen el N.° de operacion (la constancia
+     * del pago). El backend aplica la misma regla y responde 400 si falta.
+     */
+    val pideOperacion: Boolean get() = this == YAPE || this == PLIN || this == TRANSFERENCIA
+
+    /* Billeteras que se cobran mostrando un QR al cliente. */
+    val esBilletera: Boolean get() = this == YAPE || this == PLIN
 }
 
 data class LineaVenta(val productoId: Long, val cantidad: Int)
@@ -187,7 +196,7 @@ data class PagoVenta(val medio: String, val monto: Double, val referencia: Strin
 
 /* Forma de pago que se envia al registrar la venta. */
 data class NuevoPago(val medio: MedioPago, val monto: Double, val referencia: String?) {
-    val requiereOperacion: Boolean get() = medio == MedioPago.TRANSFERENCIA
+    val requiereOperacion: Boolean get() = medio.pideOperacion
 }
 
 enum class TipoComprobante(val etiqueta: String) {

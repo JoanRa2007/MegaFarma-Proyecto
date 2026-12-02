@@ -51,6 +51,8 @@ val moduloDatos = module {
     single<InventarioRepository> { InventarioRepositoryImpl(get()) }
     single<VentaRepository> { VentaRepositoryImpl(get()) }
     single<ReporteRepository> { ReporteRepositoryImpl(get()) }
+    // Canal hacia la pantalla del cliente (BroadcastChannel en la web; vacio en el celular).
+    single { pe.edu.upeu.megafarma.app.core.crearCanalPantallaCliente() }
     single<pe.edu.upeu.megafarma.app.domain.repository.ClienteRepository> {
         pe.edu.upeu.megafarma.app.data.repository.ClienteRepositoryImpl(get())
     }
@@ -72,7 +74,7 @@ val moduloPresentacion = module {
     viewModel { InicioViewModel(get()) }
     viewModel { ProductosViewModel(get()) }
     viewModel { ProductoDetalleViewModel(get(), get(), get()) }
-    viewModel { NuevaVentaViewModel(get(), get(), get(), get()) }
+    viewModel { NuevaVentaViewModel(get(), get(), get(), get(), get()) }
     viewModel { VentasViewModel(get()) }
     viewModel { pe.edu.upeu.megafarma.app.presentation.dashboard.DashboardViewModel(get(), get()) }
     viewModel { pe.edu.upeu.megafarma.app.presentation.usuarios.UsuariosViewModel(get()) }

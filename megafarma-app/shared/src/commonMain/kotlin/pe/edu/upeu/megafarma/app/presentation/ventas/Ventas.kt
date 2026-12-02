@@ -432,10 +432,9 @@ private fun DetalleVentaDialog(
                 if (cargando) LinearProgressIndicator(Modifier.fillMaxWidth())
                 Text("${venta.fecha.fechaHora()} · vendedor: ${venta.vendedor}")
                 Text("Medio de pago: ${venta.medioPago}")
-                venta.pagos.takeIf { it.size > 1 }?.forEach { p ->
-                    Text("   ${p.medio}: ${p.monto.soles()}" + (p.referencia?.let { " ($it)" } ?: ""),
-                        style = MaterialTheme.typography.bodySmall)
-                }
+                // Cada pago con su referencia: N.° de operacion (Yape, Plin, transferencia)
+                // o los ultimos 4 digitos de la tarjeta.
+                venta.pagos.forEach { p -> Text("   " + textoPago(p), style = MaterialTheme.typography.bodySmall) }
                 venta.vuelto?.takeIf { it > 0 }?.let { Text("Vuelto: ${it.soles()}") }
                 venta.clienteNombre?.let { Text("Cliente: $it") }
                 venta.numeroComprobante?.let { numero ->
@@ -481,4 +480,13 @@ private fun DetalleVentaDialog(
         },
         dismissButton = if (puedeAnular) ({ TextButton(onClick = onCerrar, enabled = !anulando) { Text("Cerrar") } }) else null
     )
+}
+
+/* "Yape: S/ 10.00 · N.° de operación 12345678" (o "Tarjeta: ... · terminada en 1234"). */
+internal fun textoPago(p: pe.edu.upeu.megafarma.app.domain.model.PagoVenta): String {
+    val medio = p.medio.lowercase().replaceFirstChar { it.uppercase() }
+    val referencia = p.referencia?.takeIf { it.isNotBlank() }?.let { ref ->
+        if (p.medio == "TARJETA") " · terminada en $ref" else " · N.° de operación $ref"
+    } ?: ""
+    return "$medio: ${p.monto.soles()}$referencia"
 }
