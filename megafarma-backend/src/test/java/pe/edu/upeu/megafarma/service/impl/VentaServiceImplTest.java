@@ -19,6 +19,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
 import pe.edu.upeu.megafarma.dto.venta.DetalleVentaRequestDTO;
+import pe.edu.upeu.megafarma.dto.venta.PagoRequestDTO;
 import pe.edu.upeu.megafarma.dto.venta.VentaRequestDTO;
 import pe.edu.upeu.megafarma.dto.venta.VentaResponseDTO;
 import pe.edu.upeu.megafarma.entity.Categoria;
@@ -33,6 +34,7 @@ import pe.edu.upeu.megafarma.enums.MedioPago;
 import pe.edu.upeu.megafarma.enums.TipoMovimiento;
 import pe.edu.upeu.megafarma.exception.RecursoNoEncontradoException;
 import pe.edu.upeu.megafarma.exception.ReglaNegocioException;
+import pe.edu.upeu.megafarma.exception.SolicitudInvalidaException;
 import pe.edu.upeu.megafarma.repository.ClienteRepository;
 import pe.edu.upeu.megafarma.repository.LoteRepository;
 import pe.edu.upeu.megafarma.repository.MovimientoInventarioRepository;
@@ -285,6 +287,54 @@ class VentaServiceImplTest {
             assertThat(loteCercano.getCantidadActual()).isEqualTo(10);
             verify(ventaRepository, never()).save(any());
             verify(movimientoRepository, never()).saveAll(anyList());
+        }
+
+        @Test
+        @DisplayName("Yape sin número de operación se rechaza")
+        void yapeSinOperacion() {
+            VentaRequestDTO request = request(linea(1L, 2));
+            request.setPagos(List.of(new PagoRequestDTO(MedioPago.YAPE, new BigDecimal("5.00"), null)));
+
+            assertThatThrownBy(() -> service.registrar(request))
+                    .isInstanceOf(SolicitudInvalidaException.class)
+                    .hasMessage("Ingrese el número de operación del pago con YAPE");
+
+            verify(ventaRepository, never()).save(any());
+        }
+
+        @Test
+        @DisplayName("Plin con un número de operación muy corto se rechaza")
+        void plinConOperacionCorta() {
+            VentaRequestDTO request = request(linea(1L, 2));
+            request.setPagos(List.of(new PagoRequestDTO(MedioPago.PLIN, new BigDecimal("5.00"), "12")));
+
+            assertThatThrownBy(() -> service.registrar(request))
+                    .isInstanceOf(SolicitudInvalidaException.class)
+                    .hasMessage("Ingrese el número de operación del pago con PLIN");
+        }
+
+        @Test
+        @DisplayName("Yape elegido como medio único (sin lista de pagos) también exige la operación")
+        void yapeComoMedioUnico() {
+            VentaRequestDTO request = request(linea(1L, 2));
+            request.setMedioPago(MedioPago.YAPE);
+
+            assertThatThrownBy(() -> service.registrar(request))
+                    .isInstanceOf(SolicitudInvalidaException.class)
+                    .hasMessage("Ingrese el número de operación del pago con YAPE");
+        }
+
+        @Test
+        @DisplayName("Yape con número de operación válido se registra y guarda la referencia")
+        void yapeConOperacion() {
+            VentaRequestDTO request = request(linea(1L, 2));
+            request.setPagos(List.of(new PagoRequestDTO(MedioPago.YAPE, new BigDecimal("5.00"), " 12345678 ")));
+
+            VentaResponseDTO response = service.registrar(request);
+
+            assertThat(response.getMedioPago()).isEqualTo("YAPE");
+            assertThat(response.getPagos()).hasSize(1);
+            assertThat(response.getPagos().get(0).getReferencia()).isEqualTo("12345678");
         }
     }
 

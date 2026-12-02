@@ -515,6 +515,34 @@ class ApiIntegrationTest {
                 .andExpect(status().isBadRequest());
     }
 
+    @Test
+    @DisplayName("Yape exige número de operación: sin referencia 400, con referencia válida 201")
+    void yapeExigeNumeroDeOperacion() throws Exception {
+        String vendedor = bearer("vendedor", "Venta123");
+        String admin = bearer("admin", "Admin123");
+        long productoId = crearProducto(admin, "5.00");
+        mvc.perform(post("/api/v1/inventario/entradas").header("Authorization", admin)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(entrada(productoId, "L-YAPE", LocalDate.now().plusDays(100), 10, null)))
+                .andExpect(status().isCreated());
+
+        // Sin referencia: la venta no se registra y el stock no se toca.
+        mvc.perform(post("/api/v1/ventas").header("Authorization", vendedor)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(ventaConPago(productoId, 2, "{\"medio\":\"YAPE\",\"monto\":10.00}")))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value("Ingrese el número de operación del pago con YAPE"));
+
+        // Con el numero de operacion: se registra y la referencia queda en el pago.
+        mvc.perform(post("/api/v1/ventas").header("Authorization", vendedor)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(ventaConPago(productoId, 2,
+                                "{\"medio\":\"YAPE\",\"monto\":10.00,\"referencia\":\"98765432\"}")))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.medioPago").value("YAPE"))
+                .andExpect(jsonPath("$.pagos[0].referencia").value("98765432"));
+    }
+
     // ===================== Alertas, reportes y catalogos =====================
 
     @Test
@@ -732,6 +760,12 @@ class ApiIntegrationTest {
                 {"productoId":%d,"numeroLote":"%s","fechaVencimiento":"%s","cantidad":%d,
                  "precioCompra":1.10,"claveIdempotencia":%s}
                 """.formatted(productoId, lote, vence, cantidad, clave == null ? "null" : "\"" + clave + "\"");
+    }
+
+    private static String ventaConPago(long productoId, int cantidad, String pago) {
+        return """
+                {"detalles":[{"productoId":%d,"cantidad":%d}],"pagos":[%s]}
+                """.formatted(productoId, cantidad, pago);
     }
 
     private static String venta(long productoId, int cantidad, String clave) {
