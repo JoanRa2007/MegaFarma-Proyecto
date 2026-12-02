@@ -3,8 +3,6 @@ package pe.edu.upeu.megafarma.app.presentation.ventas
 import pe.edu.upeu.megafarma.app.presentation.componentes.Tarjeta
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import org.jetbrains.compose.resources.decodeToImageBitmap
-import pe.edu.upeu.megafarma.app.recursos.Res
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
@@ -28,6 +26,11 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import org.koin.compose.viewmodel.koinViewModel
+import pe.edu.upeu.megafarma.app.core.CanalPantallaCliente
+import pe.edu.upeu.megafarma.app.core.CanalPantallaClienteVacio
+import pe.edu.upeu.megafarma.app.core.EstadoPantallaCliente
+import pe.edu.upeu.megafarma.app.core.FasePantallaCliente
+import pe.edu.upeu.megafarma.app.core.ItemPantallaCliente
 import pe.edu.upeu.megafarma.app.core.Resultado
 import pe.edu.upeu.megafarma.app.core.montoTexto
 import pe.edu.upeu.megafarma.app.core.nuevaClave
@@ -53,13 +56,17 @@ import pe.edu.upeu.megafarma.app.presentation.tema.ColoresMarca
 import pe.edu.upeu.megafarma.app.presentation.tema.azulContenido
 import pe.edu.upeu.megafarma.app.presentation.componentes.Titulo
 import pe.edu.upeu.megafarma.app.presentation.comprobante.ComprobanteDialog
+import pe.edu.upeu.megafarma.app.presentation.pantallacliente.cargarQrCobro
 
 data class ItemCarrito(val producto: Producto, val cantidad: Int) {
     val subtotal: Double get() = producto.precioVenta * cantidad
 }
 
 /* Una forma de pago mientras se escribe (los montos son texto). */
-data class PagoEditable(val id: Int, val medio: MedioPago, val monto: String = "", val referencia: String = "")
+data class PagoEditable(val id: Int, val medio: MedioPago, val monto: String = "", val referencia: String = "") {
+    /* El monto escrito como numero; null si esta vacio o no es valido. */
+    val montoNumero: Double? get() = monto.replace(',', '.').toDoubleOrNull()?.takeIf { it.isFinite() }
+}
 
 data class NuevaVentaUiState(
     // Productos
@@ -76,6 +83,8 @@ data class NuevaVentaUiState(
     val errorCliente: String? = null,
     // Pagos
     val pagos: List<PagoEditable> = listOf(PagoEditable(1, MedioPago.EFECTIVO)),
+    /* Id del pago (Yape/Plin) cuyo QR se esta mostrando en la pantalla del cliente. */
+    val qrEnPantalla: Int? = null,
     // Envio y resultado
     val registrando: Boolean = false,
     val error: String? = null,
@@ -112,7 +121,13 @@ data class NuevaVentaUiState(
     val excesoSinEfectivo: Boolean
         get() = pagosAEnviar.filter { it.medio != MedioPago.EFECTIVO }.sumOf { it.monto } > total + 0.004
 
-    val listoParaCobrar: Boolean get() = carrito.isNotEmpty() && falta <= 0.004 && !excesoSinEfectivo
+    /* Yape, Plin y transferencia: el primer pago al que le falta el N.° de operacion (min. 4). */
+    val pagoSinOperacion: PagoEditable?
+        get() = pagos.firstOrNull { it.medio.pideOperacion && it.referencia.trim().length < 4 }
+    val operacionesCompletas: Boolean get() = pagoSinOperacion == null
+
+    val listoParaCobrar: Boolean
+        get() = carrito.isNotEmpty() && falta <= 0.004 && !excesoSinEfectivo && operacionesCompletas
 }
 
 /*
@@ -123,7 +138,9 @@ class NuevaVentaViewModel(
     private val productos: ProductoRepository,
     private val clientes: ClienteRepository,
     private val registrarVenta: RegistrarVentaUseCase,
-    private val ventas: VentaRepository
+    private val ventas: VentaRepository,
+    /* Canal hacia la ventana que mira al cliente (en el celular es uno vacio). */
+    val pantallaCliente: CanalPantallaCliente = CanalPantallaClienteVacio()
 ) : ViewModel() {
 
     private val _estado = MutableStateFlow(NuevaVentaUiState())
@@ -134,6 +151,64 @@ class NuevaVentaViewModel(
 
     /* Se conserva hasta que la venta se registre: un reintento no la duplica. */
     private var clave = nuevaClave()
+
+    /* Ultimo estado enviado a la pantalla del cliente (para no repetir mensajes). */
+    private var ultimoPublicado: EstadoPantallaCliente? = null
+
+    init {
+        // PARA ESTUDIAR: cada cambio del estado de la caja (carrito, total, QR) se refleja
+        // en la pantalla del cliente. Se observa el StateFlow en vez de avisar a mano en cada funcion.
+        if (pantallaCliente.disponible) {
+            viewModelScope.launch { _estado.collect { publicarPantalla(it) } }
+        }
+    }
+
+    /* Traduce el estado de la caja a lo que debe ver el cliente. */
+    private fun publicarPantalla(e: NuevaVentaUiState) {
+        val items = e.carrito.map { ItemPantallaCliente(it.producto.nombre, it.cantidad, it.subtotal) }
+        val pagoQr = e.qrEnPantalla?.let { id -> e.pagos.firstOrNull { it.id == id } }
+        val nuevo = when {
+            e.carrito.isEmpty() -> EstadoPantallaCliente()
+            pagoQr != null -> EstadoPantallaCliente(
+                items, e.total, FasePantallaCliente.COBRO_QR, pagoQr.medio.name, pagoQr.montoNumero ?: 0.0
+            )
+            else -> EstadoPantallaCliente(items, e.total, FasePantallaCliente.VENTA_EN_CURSO)
+        }
+        // El "Gracias" no se pisa con la bienvenida: la pantalla del cliente vuelve sola a los 5 s.
+        if (ultimoPublicado?.fase == FasePantallaCliente.PAGADA && nuevo.fase == FasePantallaCliente.INACTIVA) return
+        enviarPantalla(nuevo)
+    }
+
+    private fun enviarPantalla(estado: EstadoPantallaCliente) {
+        if (!pantallaCliente.disponible || estado == ultimoPublicado) return
+        ultimoPublicado = estado
+        pantallaCliente.publicar(estado)
+    }
+
+    fun abrirPantallaCliente() = pantallaCliente.abrirPantalla()
+
+    /* "Ver QR" con la pantalla del cliente abierta: el QR se muestra alla, no en la caja. */
+    fun mostrarQr(id: Int) = _estado.update { e ->
+        val pago = e.pagos.firstOrNull { it.id == id }
+        val monto = pago?.montoNumero
+        if (pago == null || !pago.medio.esBilletera || monto == null || monto <= 0.0) e else e.copy(qrEnPantalla = id)
+    }
+
+    fun ocultarQr() = _estado.update { it.copy(qrEnPantalla = null) }
+
+    /* Vacia la venta en curso: la pantalla del cliente vuelve a la bienvenida. */
+    fun cancelarVenta() = _estado.update {
+        it.copy(
+            carrito = emptyList(), cliente = null, tipoComprobante = TipoComprobante.BOLETA,
+            pagos = listOf(PagoEditable(siguientePago++, MedioPago.EFECTIVO)), qrEnPantalla = null, error = null
+        )
+    }
+
+    override fun onCleared() {
+        // Al cerrar sesion la pantalla del cliente no debe quedarse con la venta a medias.
+        enviarPantalla(EstadoPantallaCliente())
+        super.onCleared()
+    }
 
     fun cargar() {
         busqueda?.cancel()
@@ -177,11 +252,14 @@ class NuevaVentaViewModel(
             } else {
                 estado.carrito + ItemCarrito(producto, delta.coerceAtLeast(1))
             }
-            estado.copy(carrito = carrito, error = null)
+            // Si cambia el carrito cambia el total: el QR mostrado ya no corresponde.
+            estado.copy(carrito = carrito, error = null, qrEnPantalla = null)
         }
     }
 
-    fun quitar(producto: Producto) = _estado.update { e -> e.copy(carrito = e.carrito.filter { it.producto.id != producto.id }) }
+    fun quitar(producto: Producto) = _estado.update { e ->
+        e.copy(carrito = e.carrito.filter { it.producto.id != producto.id }, qrEnPantalla = null)
+    }
 
     // ---------- Comprobante y cliente ----------
     fun elegirComprobante(tipo: TipoComprobante) = _estado.update { it.copy(tipoComprobante = tipo, error = null) }
@@ -245,12 +323,24 @@ class NuevaVentaViewModel(
     }
 
     fun quitarPago(id: Int) = _estado.update { e ->
-        e.copy(pagos = e.pagos.filter { it.id != id }.ifEmpty { listOf(PagoEditable(siguientePago++, MedioPago.EFECTIVO)) })
+        e.copy(
+            pagos = e.pagos.filter { it.id != id }.ifEmpty { listOf(PagoEditable(siguientePago++, MedioPago.EFECTIVO)) },
+            qrEnPantalla = e.qrEnPantalla.takeIf { it != id }
+        )
     }
 
     fun cambiarPago(id: Int, cambio: (PagoEditable) -> PagoEditable) = _estado.update { e ->
-        e.copy(pagos = e.pagos.map { if (it.id == id) cambio(it) else it }, error = null)
+        val antes = e.pagos.firstOrNull { it.id == id }
+        val pagos = e.pagos.map { if (it.id == id) cambio(it) else it }
+        val despues = pagos.firstOrNull { it.id == id }
+        // Escribir el N.° de operacion no oculta el QR; cambiar el medio o el monto, si.
+        val cambioCobro = antes?.medio != despues?.medio || antes?.monto != despues?.monto
+        e.copy(pagos = pagos, error = null, qrEnPantalla = if (cambioCobro && e.qrEnPantalla == id) null else e.qrEnPantalla)
     }
+
+    /* N.° de operacion: letras, digitos y '-', hasta 30 caracteres. */
+    fun cambiarOperacion(id: Int, texto: String) =
+        cambiarPago(id) { it.copy(referencia = texto.filter { c -> c.isLetterOrDigit() || c == '-' }.take(30)) }
 
     /* Solo numeros con hasta 2 decimales en el monto. */
     fun cambiarMonto(id: Int, texto: String) {
@@ -277,11 +367,13 @@ class NuevaVentaViewModel(
             when (val r = registrarVenta(venta, actual.total, clave)) {
                 is Resultado.Exito -> {
                     clave = nuevaClave()
+                    // Primero el "Gracias" al cliente; luego la caja se vacia para la siguiente venta.
+                    enviarPantalla(EstadoPantallaCliente(total = actual.total, fase = FasePantallaCliente.PAGADA))
                     _estado.update {
                         it.copy(
                             registrando = false, carrito = emptyList(), ventaRegistrada = r.datos,
                             cliente = null, tipoComprobante = TipoComprobante.BOLETA,
-                            pagos = listOf(PagoEditable(siguientePago++, MedioPago.EFECTIVO)),
+                            pagos = listOf(PagoEditable(siguientePago++, MedioPago.EFECTIVO)), qrEnPantalla = null,
                             comprobante = null, cargandoComprobante = true, errorComprobante = null
                         )
                     }
@@ -318,6 +410,8 @@ class NuevaVentaViewModel(
 @Composable
 fun NuevaVentaScreen(viewModel: NuevaVentaViewModel = koinViewModel()) {
     val estado by viewModel.estado.collectAsState()
+    val pantallaAbierta by viewModel.pantallaCliente.pantallaAbierta.collectAsState()
+    val caja = Caja(viewModel.pantallaCliente.disponible, pantallaAbierta)
     LaunchedEffect(Unit) { viewModel.cargar() }
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -329,14 +423,14 @@ fun NuevaVentaScreen(viewModel: NuevaVentaViewModel = koinViewModel()) {
                 }
                 Tarjeta(Modifier.weight(1.1f)) {
                     LazyColumn(contentPadding = PaddingValues(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        seccionVenta(estado, viewModel)
+                        seccionVenta(estado, caja, viewModel)
                     }
                 }
             }
         } else {
             // Celular: la venta arriba y el buscador debajo, en una sola lista.
             LazyColumn(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                seccionVenta(estado, viewModel)
+                seccionVenta(estado, caja, viewModel)
                 item { HorizontalDivider(Modifier.padding(vertical = 8.dp)) }
                 seccionBuscador(estado, viewModel)
             }
@@ -394,7 +488,14 @@ private fun LazyListScope.seccionBuscador(estado: NuevaVentaUiState, viewModel: 
     }
 }
 
-private fun LazyListScope.seccionVenta(estado: NuevaVentaUiState, viewModel: NuevaVentaViewModel) {
+/* Lo que la caja sabe de la pantalla del cliente: si existe (web) y si esta abierta. */
+private data class Caja(val conPantallaCliente: Boolean, val pantallaAbierta: Boolean)
+
+private fun LazyListScope.seccionVenta(estado: NuevaVentaUiState, caja: Caja, viewModel: NuevaVentaViewModel) {
+    // ---------- Cabecera: pantalla del cliente (solo web) ----------
+    if (caja.conPantallaCliente) {
+        item { CabeceraPantallaCliente(caja.pantallaAbierta, viewModel::abrirPantallaCliente) }
+    }
     // ---------- Cliente y comprobante ----------
     item {
         Surface(
@@ -435,7 +536,12 @@ private fun LazyListScope.seccionVenta(estado: NuevaVentaUiState, viewModel: Nue
     item { HorizontalDivider() }
 
     // ---------- Carrito ----------
-    item { Titulo("Productos") }
+    item {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Titulo("Productos", Modifier.weight(1f))
+            if (estado.carrito.isNotEmpty()) TextButton(onClick = viewModel::cancelarVenta) { Text("Cancelar venta") }
+        }
+    }
     if (estado.carrito.isEmpty()) {
         item {
             Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium,
@@ -493,7 +599,8 @@ private fun LazyListScope.seccionVenta(estado: NuevaVentaUiState, viewModel: Nue
         }
     }
     items(estado.pagos, key = { "pago-${it.id}" }) { pago ->
-        FilaPago(pago, unico = estado.pagos.size == 1, estado.mediosLibres, viewModel)
+        FilaPago(pago, unico = estado.pagos.size == 1, estado.mediosLibres, viewModel,
+            qrEnPantalla = estado.qrEnPantalla == pago.id, pantallaAbierta = caja.pantallaAbierta)
     }
     item {
         // Un medio por fila y solo mientras falte pagar: no se pueden repetir medios.
@@ -533,6 +640,8 @@ private fun LazyListScope.seccionVenta(estado: NuevaVentaUiState, viewModel: Nue
                     estado.registrando -> "Registrando…"
                     estado.carrito.isEmpty() -> "Agregue productos para cobrar"
                     estado.falta > 0.004 -> "Falta pagar ${estado.falta.soles()}"
+                    estado.pagoSinOperacion != null ->
+                        "Ingrese el N.° de operación de ${estado.pagoSinOperacion?.medio?.etiqueta}"
                     else -> "Cobrar ${estado.total.soles()} y emitir ${estado.tipoComprobante.etiqueta.lowercase()}"
                 }
             )
@@ -576,7 +685,14 @@ private fun FilaMonto(etiqueta: String, valor: String, color: androidx.compose.u
  * no se aplasten; el menu solo ofrece los medios que aun no se usan en esta venta.
  */
 @Composable
-private fun FilaPago(pago: PagoEditable, unico: Boolean, libres: List<MedioPago>, viewModel: NuevaVentaViewModel) {
+private fun FilaPago(
+    pago: PagoEditable,
+    unico: Boolean,
+    libres: List<MedioPago>,
+    viewModel: NuevaVentaViewModel,
+    qrEnPantalla: Boolean = false,
+    pantallaAbierta: Boolean = false
+) {
     var menu by remember { mutableStateOf(false) }
     val opciones = listOf(pago.medio) + libres
     val selector = @Composable {
@@ -621,16 +737,16 @@ private fun FilaPago(pago: PagoEditable, unico: Boolean, libres: List<MedioPago>
                     }
                 }
                 when (pago.medio) {
-                    MedioPago.YAPE -> CobroQrYape(pago)
-                    MedioPago.TRANSFERENCIA -> Campo(
-                        pago.referencia, { v -> viewModel.cambiarPago(pago.id) { it.copy(referencia = v.filter { c -> c.isLetterOrDigit() || c == '-' }.take(30)) } },
-                        "N.° de operación de ${pago.medio.etiqueta}"
-                    )
+                    MedioPago.YAPE, MedioPago.PLIN -> {
+                        CobroQr(pago, qrEnPantalla, pantallaAbierta, viewModel)
+                        CampoOperacion(pago, viewModel)
+                    }
+                    MedioPago.TRANSFERENCIA -> CampoOperacion(pago, viewModel)
                     MedioPago.TARJETA -> Campo(
                         pago.referencia, { v -> viewModel.cambiarPago(pago.id) { it.copy(referencia = v.filter { c -> c.isDigit() }.take(4)) } },
                         "Últimos 4 dígitos de la tarjeta", numerico = true
                     )
-                    MedioPago.EFECTIVO, MedioPago.PLIN -> Unit
+                    MedioPago.EFECTIVO -> Unit
                 }
             }
         }
@@ -681,34 +797,81 @@ private fun ClienteDialog(estado: NuevaVentaUiState, viewModel: NuevaVentaViewMo
     )
 }
 
-@OptIn(org.jetbrains.compose.resources.ExperimentalResourceApi::class)
+/* N.° de operacion (Yape, Plin, transferencia): obligatorio para cobrar, minimo 4 caracteres. */
 @Composable
-private fun CobroQrYape(pago: PagoEditable) {
+private fun CampoOperacion(pago: PagoEditable, viewModel: NuevaVentaViewModel) {
+    val largo = pago.referencia.trim().length
+    Campo(
+        pago.referencia, { v -> viewModel.cambiarOperacion(pago.id, v) },
+        "N.° de operación de ${pago.medio.etiqueta}",
+        ayuda = when {
+            largo == 0 -> "Obligatorio: lo ve en la constancia del pago"
+            largo < 4 -> "Mínimo 4 caracteres"
+            else -> null
+        }
+    )
+}
+
+/* Estado de la carga de la imagen del QR (cobro-yape.* / cobro-plin.*). */
+private data class CargaQr(val cargando: Boolean, val imagen: androidx.compose.ui.graphics.ImageBitmap?)
+
+/*
+ * PARA ESTUDIAR · "Ver QR" de Yape o Plin.
+ *  - Con la pantalla del cliente abierta: el QR se publica alla y la caja solo lo indica.
+ *  - Sin pantalla del cliente (o en el celular): respaldo con un dialogo en la misma caja.
+ *  - Si no existe la imagen del QR de ese medio (p. ej. Plin), no hay boton: solo se pide
+ *    el N.° de operacion.
+ */
+@Composable
+private fun CobroQr(pago: PagoEditable, mostradoAlCliente: Boolean, pantallaAbierta: Boolean, viewModel: NuevaVentaViewModel) {
+    val carga by produceState(CargaQr(true, null), pago.medio) { value = CargaQr(false, cargarQrCobro(pago.medio.name)) }
+    val imagen = carga.imagen ?: return
     var abierto by remember(pago.medio, pago.monto) { mutableStateOf(false) }
-    val monto = pago.monto.replace(',', '.').toDoubleOrNull()
-    OutlinedButton(onClick = { abierto = true }, enabled = monto != null && monto.isFinite() && monto > 0) {
-        Text("Ver QR")
+    val monto = pago.montoNumero
+    val montoValido = monto != null && monto > 0
+
+    if (mostradoAlCliente && pantallaAbierta) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("QR mostrado en la pantalla del cliente", Modifier.weight(1f),
+                color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
+            TextButton(onClick = viewModel::ocultarQr) { Text("Ocultar QR") }
+        }
+    } else {
+        OutlinedButton(
+            onClick = { if (pantallaAbierta) viewModel.mostrarQr(pago.id) else abierto = true },
+            enabled = montoValido
+        ) { Text("Ver QR") }
     }
     if (abierto) {
-        val imagen by produceState<androidx.compose.ui.graphics.ImageBitmap?>(null) {
-            value = try {
-                Res.readBytes("files/cobro-yape.jpeg").decodeToImageBitmap()
-            } catch (e: kotlinx.coroutines.CancellationException) {
-                throw e
-            } catch (_: Exception) {
-                null
-            }
-        }
         AlertDialog(onDismissRequest = { abierto = false },
-            title = { Text("Cobrar con Yape") },
+            title = { Text("Cobrar con ${pago.medio.etiqueta}") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text("Monto: " + (monto ?: 0.0).soles(), style = MaterialTheme.typography.titleLarge)
-                    val qr = imagen
-                    if (qr != null) Image(qr, "QR de cobro de Yape", Modifier.fillMaxWidth().height(240.dp))
-                    else Text("No se pudo mostrar el QR de Yape")
+                    Image(imagen, "QR de cobro de ${pago.medio.etiqueta}", Modifier.fillMaxWidth().height(240.dp))
                 }
             },
             confirmButton = { TextButton(onClick = { abierto = false }) { Text("Cerrar") } })
+    }
+}
+
+/* Cabecera de la caja en la web: abre la segunda ventana que mira al cliente. */
+@Composable
+private fun CabeceraPantallaCliente(abierta: Boolean, onAbrir: () -> Unit) {
+    Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium,
+        color = MaterialTheme.colorScheme.surfaceContainer) {
+        Row(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Insignia(Iconos.Ver, if (abierta) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant, 32)
+            Column(Modifier.weight(1f)) {
+                Text("Pantalla del cliente", fontWeight = FontWeight.SemiBold)
+                Text(
+                    if (abierta) "Conectada: el cliente ve su compra y el QR" else "Ábrala y llévela al monitor del cliente",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (abierta) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            OutlinedButton(onClick = onAbrir) { Text("Abrir pantalla del cliente") }
+        }
     }
 }

@@ -29,6 +29,7 @@ import pe.edu.upeu.megafarma.enums.TipoComprobante;
 import pe.edu.upeu.megafarma.enums.MedioPago;
 import pe.edu.upeu.megafarma.exception.RecursoNoEncontradoException;
 import pe.edu.upeu.megafarma.exception.ReglaNegocioException;
+import pe.edu.upeu.megafarma.exception.SolicitudInvalidaException;
 import pe.edu.upeu.megafarma.mapper.VentaMapper;
 import pe.edu.upeu.megafarma.repository.ClienteRepository;
 import pe.edu.upeu.megafarma.repository.LoteRepository;
@@ -346,9 +347,14 @@ public class VentaServiceImpl implements VentaService {
         return VentaMapper.toResponse(guardada);
     }
 
-    /* Medios que exigen numero de operacion (billeteras y transferencias). */
+    /*
+     * Medios que exigen numero de operacion: billeteras (Yape, Plin) y transferencias.
+     * PARA ESTUDIAR: el numero de operacion es la constancia del pago; sin el no se
+     * puede conciliar el cobro con el movimiento de la billetera o del banco.
+     * Si falta, la solicitud esta incompleta: SolicitudInvalidaException -> HTTP 400.
+     */
     private static final java.util.Set<MedioPago> CON_OPERACION =
-            java.util.EnumSet.of(MedioPago.TRANSFERENCIA);
+            java.util.EnumSet.of(MedioPago.YAPE, MedioPago.PLIN, MedioPago.TRANSFERENCIA);
 
     /*
      * Registra las formas de pago y calcula el vuelto.
@@ -365,6 +371,10 @@ public class VentaServiceImpl implements VentaService {
             if (medio == null || medio == MedioPago.MIXTO) {
                 throw new ReglaNegocioException("Indique el medio de pago");
             }
+            // Sin lista de pagos no llega referencia: Yape, Plin y transferencia no pueden ir asi.
+            if (CON_OPERACION.contains(medio)) {
+                throw new SolicitudInvalidaException("Ingrese el número de operación del pago con " + medio.name());
+            }
             venta.agregarPago(nuevoPago(medio, total, null));
             venta.setMedioPago(medio);
             return;
@@ -379,7 +389,7 @@ public class VentaServiceImpl implements VentaService {
             }
             if (CON_OPERACION.contains(p.getMedio())
                     && (referencia == null || !referencia.matches("[A-Za-z0-9-]{4,30}"))) {
-                throw new ReglaNegocioException("Ingrese el número de operación del pago con " + p.getMedio().name());
+                throw new SolicitudInvalidaException("Ingrese el número de operación del pago con " + p.getMedio().name());
             }
             if (p.getMedio() == MedioPago.TARJETA && (referencia == null || !referencia.matches("\\d{4}"))) {
                 throw new ReglaNegocioException("Para el pago con tarjeta ingrese los últimos 4 dígitos");

@@ -100,10 +100,14 @@ class ModelosTest {
     }
 
     @Test
-    fun solo_la_transferencia_pide_numero_de_operacion() {
+    fun billeteras_y_transferencia_piden_numero_de_operacion() {
         assertTrue(NuevoPago(MedioPago.TRANSFERENCIA, 10.0, "OP-1").requiereOperacion)
+        assertTrue(NuevoPago(MedioPago.YAPE, 10.0, null).requiereOperacion)
+        assertTrue(NuevoPago(MedioPago.PLIN, 10.0, null).requiereOperacion)
         assertFalse(NuevoPago(MedioPago.EFECTIVO, 10.0, null).requiereOperacion)
-        assertFalse(NuevoPago(MedioPago.YAPE, 10.0, null).requiereOperacion)
+        assertFalse(NuevoPago(MedioPago.TARJETA, 10.0, "1234").requiereOperacion)
+        assertTrue(MedioPago.YAPE.esBilletera)
+        assertFalse(MedioPago.TRANSFERENCIA.esBilletera)
         assertEquals("Tarjeta", MedioPago.TARJETA.etiqueta)
         assertEquals("Boleta", TipoComprobante.BOLETA.etiqueta)
         assertEquals("Factura", TipoComprobante.FACTURA.etiqueta)

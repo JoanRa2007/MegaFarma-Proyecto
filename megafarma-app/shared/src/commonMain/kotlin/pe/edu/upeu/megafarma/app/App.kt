@@ -28,6 +28,7 @@ import org.koin.compose.koinInject
 import pe.edu.upeu.megafarma.app.data.local.AlmacenLocal
 import pe.edu.upeu.megafarma.app.domain.repository.AuthRepository
 import pe.edu.upeu.megafarma.app.presentation.login.LoginScreen
+import pe.edu.upeu.megafarma.app.presentation.pantallacliente.PantallaCliente
 import pe.edu.upeu.megafarma.app.presentation.navegacion.PantallaPrincipal
 import pe.edu.upeu.megafarma.app.presentation.perfil.CambioPasswordObligatorioScreen
 import pe.edu.upeu.megafarma.app.presentation.tema.MegafarmaTema
@@ -133,9 +134,22 @@ private fun AutorizacionAdmin(servidor: String, token: String) {
     }
 }
 
+/*
+ * PARA ESTUDIAR · Raiz de la ventana que mira al cliente (solo web, ruta #pantalla-cliente).
+ * No pide sesion ni muestra menu: solo la PantallaCliente con el tema que eligio la caja
+ * (el tema se guarda en el almacen local, que ambas ventanas comparten).
+ */
+@Composable
+fun AppPantallaCliente() {
+    val almacen = koinInject<AlmacenLocal>()
+    MegafarmaTema(oscuro = almacen.leer(CLAVE_TEMA) == "oscuro") {
+        PantallaCliente()
+    }
+}
+
 /* Contenedor de los ViewModels de una sesion; se limpia al cerrarla. */
 private class ViewModelsDeSesion : ViewModelStoreOwner {
     override val viewModelStore: ViewModelStore = ViewModelStore()
 }
 
-private const val CLAVE_TEMA = "megafarma.tema"
+internal const val CLAVE_TEMA = "megafarma.tema"

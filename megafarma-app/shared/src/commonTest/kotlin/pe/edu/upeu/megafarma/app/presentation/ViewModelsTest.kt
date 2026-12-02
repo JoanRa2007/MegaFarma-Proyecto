@@ -360,13 +360,18 @@ class ViewModelsTest {
 
         val mixto = base.copy(
             pagos = listOf(
-                PagoEditable(1, MedioPago.YAPE, "3"),
+                PagoEditable(1, MedioPago.YAPE, "3", referencia = "OP-1234"),
                 PagoEditable(2, MedioPago.EFECTIVO, "2")
             )
         )
         assertEquals(listOf(MedioPago.PLIN), mixto.mediosLibres)
         assertEquals(0.0, mixto.falta)
         assertTrue(mixto.listoParaCobrar)
+
+        // Sin N.° de operacion de Yape (o con menos de 4 caracteres) no se puede cobrar.
+        val sinOperacion = mixto.copy(pagos = mixto.pagos.map { it.copy(referencia = "12") })
+        assertFalse(sinOperacion.operacionesCompletas)
+        assertFalse(sinOperacion.listoParaCobrar)
     }
 
     @Test

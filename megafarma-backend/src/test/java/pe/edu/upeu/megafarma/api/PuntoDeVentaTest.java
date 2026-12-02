@@ -61,17 +61,26 @@ class PuntoDeVentaTest {
     // ===================== Pagos =====================
 
     @Test
-    void billeterasSinReferencia() throws Exception {
+    @DisplayName("Yape y Plin: sin número de operación 400; con número de operación se registran")
+    void billeterasExigenReferencia() throws Exception {
         long producto = productoConStock("7.50", 4);
         for (String medio : java.util.List.of("YAPE", "PLIN")) {
-            String pagos = "[{\"medio\":\"" + medio + "\",\"monto\":15.00}]";
+            String sinReferencia = "[{\"medio\":\"" + medio + "\",\"monto\":15.00}]";
             mvc.perform(post("/api/v1/ventas").header("Authorization", admin).contentType(MediaType.APPLICATION_JSON)
-                            .content(venta(producto, 2, pagos, null, null)))
+                            .content(venta(producto, 2, sinReferencia, null, null)))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.message").value("Ingrese el número de operación del pago con " + medio));
+
+            String conReferencia = "[{\"medio\":\"" + medio + "\",\"monto\":15.00,\"referencia\":\"OP-12345\"}]";
+            mvc.perform(post("/api/v1/ventas").header("Authorization", admin).contentType(MediaType.APPLICATION_JSON)
+                            .content(venta(producto, 2, conReferencia, null, null)))
                     .andExpect(status().isCreated())
-                    .andExpect(jsonPath("$.medioPago").value(medio));
+                    .andExpect(jsonPath("$.medioPago").value(medio))
+                    .andExpect(jsonPath("$.pagos[0].referencia").value("OP-12345"));
         }
         assertThat(stockDisponible(producto)).isZero();
     }
+
     @Test
     @DisplayName("efectivo con vuelto: paga S/ 20 por S/ 15 y recibe S/ 5 de vuelto")
     void efectivoConVuelto() throws Exception {
@@ -124,7 +133,7 @@ class PuntoDeVentaTest {
 
         mvc.perform(post("/api/v1/ventas").header("Authorization", admin).contentType(MediaType.APPLICATION_JSON)
                         .content(venta(producto, 2, "[{\"medio\":\"TRANSFERENCIA\",\"monto\":15.00}]", null, null)))
-                .andExpect(status().isConflict())
+                .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.message", containsString("número de operación")));
 
         mvc.perform(post("/api/v1/ventas").header("Authorization", admin).contentType(MediaType.APPLICATION_JSON)
